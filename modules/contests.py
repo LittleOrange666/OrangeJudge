@@ -372,7 +372,7 @@ def check_status(dat: datas.Contest, user: login.User = None) -> tuple[ContestSt
                 return ContestStatus.running, per.end_time.timestamp(), True
             if per.is_over() and info.practice != objs.PracticeType.no:
                 return ContestStatus.practice, 0, True
-        if check_super_access(dat):
+        if check_super_access(dat, user):
             return ContestStatus.testing, 0, True
         if per.is_over() and info.practice == objs.PracticeType.public:
             return ContestStatus.practice, 0, True

@@ -183,12 +183,12 @@ def test_hidden_contest_is_not_found_for_others(clock, make, run):
     assert access_code(run, cid) == 404
 
 
-@pytest.mark.xfail(strict=True, reason="known bug: check_status calls check_super_access(dat) without the user, so "
-                                       "it checks the logged-in session user instead of the API-key user")
-def test_owner_status_is_testing(clock, make, run):
+@pytest.mark.parametrize("username", ["maker1", "admin1"])
+def test_owner_status_is_testing(clock, make, run, username):
+    # the API passes the API-key user explicitly; nobody is logged in to the session
     cid = make()
     clock(T0)
-    assert status_of(run, cid, "maker1") == (ContestStatus.testing, True)
+    assert status_of(run, cid, username) == (ContestStatus.testing, True)
 
 
 # ---------- virtual participation ----------

@@ -67,8 +67,6 @@ def test_no_session_outside_context_and_request(app):
             datas.get_session()
 
 
-@pytest.mark.xfail(strict=True, reason="known gap: Submission.simple_result is String(300) but the last migration "
-                                       "only widens it to 100")
 def test_migrations_match_models(app, tmp_path):
     """Applying every migration to an empty database must give the schema of the current models."""
     from alembic.autogenerate import compare_metadata
@@ -86,4 +84,14 @@ def test_migrations_match_models(app, tmp_path):
             for rev in revisions:
                 rev.module.upgrade()
         diff = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), datas.db.metadata)
-    assert diff == []
+        assert diff == []
+        with Operations.context(MigrationContext.configure(conn)):
+            for rev in reversed(revisions):
+                rev.module.downgrade()
+        assert sa.inspect(conn).get_table_names() == []
+
+
+def test_migrations_form_a_single_chain():
+    from alembic.script import ScriptDirectory
+    script = ScriptDirectory(str(Path(__file__).resolve().parent.parent / "migrations"))
+    assert len(script.get_heads()) == 1
