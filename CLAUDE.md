@@ -27,7 +27,10 @@ MYSQL_DB=orangejudge MYSQL_USER=orangejudgeuser MYSQL_PASSWORD=orangejudgepasswo
 - 開發時可在 `data/config.yaml` 設 `debug.single_secret: true`（重啟不用重新登入）。
 - 前端：`.claude/launch.json` 的 `frontend-dev`（`npm run serve`，port 8090）；其 devServer 把 `/api` 代理到 `localhost:8781`，所以後端要把 `data/config.yaml` 的 `server.port` 設成 8781。
 - DB migration（Flask-Migrate，檔案在 `migrations/versions/`）：`export FLASK_APP=main:app; flask db migrate -m "..."; flask db upgrade`。
-- 單元測試（pytest，只能在 Linux／WSL 跑）：`tools/run_tests.sh`，參數會轉給 pytest，例如 `tools/run_tests.sh tests/test_scoring.py -k dependency`。在 Windows 上用 `wsl.exe -d Ubuntu -- bash /mnt/c/.../OrangeJudge/tools/run_tests.sh`。venv 預設在 WSL 的 `~/.venvs/orangejudge`（第一次執行會自動建立），不要放進 OneDrive 上的 repo。`tests/conftest.py` 會在 session 開始時切到暫存工作目錄（因為 modules 在 import 時就會讀寫 `data/`、`langs/`），不需要 Redis 或 judge_server。沒有 linter。
+- 單元測試（pytest，只能在 Linux／WSL 跑）：`tools/run_tests.sh`，參數會轉給 pytest，例如 `tools/run_tests.sh tests/test_scoring.py -k dependency`。在 Windows 上用 `wsl.exe -d Ubuntu -- bash /mnt/c/.../OrangeJudge/tools/run_tests.sh`。venv 預設在 WSL 的 `~/.venvs/orangejudge`（缺套件時自動安裝 `tools/requirements-dev.txt`），不要放進 OneDrive 上的 repo。沒有 linter。
+- `tests/conftest.py` 在 session 開始時切到暫存工作目錄（modules 在 import 時就會讀寫 `data/`、`langs/`、`testlib/`），把 Redis 換成 fakeredis、把 SMTP（`login.py` import 時就會連線）換成 stub，所以不需要 Redis、judge_server 或網路。API 測試用 `app`、`users`（root／admin／maker／maker2／user，各有 API key）、`api`（帶 `api-key` header 的 test client）這幾個 fixture，共用一個 SQLite DB，名稱要用 `unique` fixture 避免衝突。rate limiter 在測試中是關閉的。
+- 比賽時間相關的測試用 `test_contest_access.py` 的 `clock` fixture 凍結 `datas.datetime.now()`。
+- 已知但未修的問題以 `xfail(strict=True)` 標記，修好後要拿掉 xfail。
 - 計分和 verdict 規則放在 `modules/scoring.py`（純函式，`tasks.run_problem` 呼叫它），改計分時一併改 `tests/test_scoring.py`。
 
 ## 發佈
