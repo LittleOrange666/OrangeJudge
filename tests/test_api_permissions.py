@@ -8,10 +8,6 @@ def status(resp):
     return resp.status_code
 
 
-# paging() marks page/page_size as required even though they have defaults, so list endpoints need them
-PAGE = {"page": 1, "page_size": 12}
-
-
 def read_db(app, fn):
     from modules import datas
     with app.app_context(), datas.SessionContext():
@@ -73,7 +69,14 @@ def test_admin_config_requires_root(api, users, who, expected):
 
 @pytest.mark.parametrize("who, expected", [("root", 200), ("admin", 403), ("user", 403)])
 def test_admin_user_list_requires_root(api, users, who, expected):
-    assert status(api.get("/admin/users", users[who], query_string=PAGE)) == expected
+    assert status(api.get("/admin/users", users[who])) == expected
+
+
+def test_paging_is_optional_and_respected(api, users):
+    default = api.get("/admin/users", users["root"]).get_json()["data"]
+    assert default["page"] == 1 and len(default["data"]) >= 5
+    one = api.get("/admin/users", users["root"], query_string={"page": 2, "page_size": 1}).get_json()["data"]
+    assert one["page"] == 2 and len(one["data"]) == 1
 
 
 @pytest.mark.parametrize("who, expected", [("root", 200), ("admin", 200), ("maker", 403), ("user", 403)])
@@ -168,6 +171,47 @@ def test_unknown_submission(api, users):
     assert status(api.get("/submission", users["admin"], query_string={"submission_id": 10 ** 9})) == 404
 
 
+def add_problem_owner(app, submission_id, username):
+    from modules import datas
+    with app.app_context(), datas.SessionContext():
+        pdat = datas.get_by_id(datas.Submission, submission_id).problem
+        info = pdat.new_datas
+        info.users.append(username)
+        pdat.new_datas = info
+        datas.add(pdat)
+        return pdat.pid
+
+
+def is_requeued(app, submission_id):
+    return read_db(app, lambda d: not d.get_by_id(d.Submission, submission_id).completed)
+
+
+@pytest.mark.parametrize("who, expected", [("maker", 200), ("maker2", 200), ("admin", 200), ("user", 403),
+                                           (None, 403)])
+def test_rejudge_by_problem_owners(app, api, users, submission, who, expected):
+    add_problem_owner(app, submission, users["maker2"].username)  # maker2 co-owns, maker created the problem
+    assert status(api.post("/rejudge", users.get(who), data={"idx": submission})) == expected
+    assert is_requeued(app, submission) is (expected == 200)
+
+
+def test_rejudge_by_non_owner(app, api, users, submission):
+    assert status(api.post("/rejudge", users["maker2"], data={"idx": submission})) == 403
+    assert not is_requeued(app, submission)
+
+
+def test_rejudge_with_contest_id_of_non_contest_submission(api, users, submission):
+    assert status(api.post("/rejudge", users["admin"], data={"idx": submission, "cid": "1"})) == 400
+
+
+@pytest.mark.parametrize("co_owner, expected", [(True, 200), (False, 403)])
+def test_rejudge_all_by_co_owner(app, api, users, submission, co_owner, expected):
+    pid = read_db(app, lambda d: d.get_by_id(d.Submission, submission).pid)
+    if co_owner:
+        add_problem_owner(app, submission, users["maker2"].username)
+    assert status(api.post("/rejudge_all", users["maker2"], data={"pid": pid})) == expected
+    assert is_requeued(app, submission) is (expected == 200)
+
+
 # ---------- contests ----------
 
 @pytest.mark.parametrize("who, expected", [("maker", 200), ("admin", 200), ("user", 403), (None, 403)])
@@ -195,7 +239,7 @@ def test_contest_action_requires_owner(app, api, users, who, expected):
 def test_hidden_contest_status(app, api, users, who, expected):
     cid = make_contest(api, users["maker"])
     update_contest(app, cid, hidden=True)
-    assert status(api.get(f"/contest/{cid}/status", users.get(who), query_string=PAGE)) == expected
+    assert status(api.get(f"/contest/{cid}/status", users.get(who))) == expected
 
 
 @pytest.mark.parametrize("who, expected", [("maker", 200), ("admin", 200), ("user", 403), (None, 403)])

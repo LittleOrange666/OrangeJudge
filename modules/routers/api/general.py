@@ -119,6 +119,11 @@ rejudge_all_input = request_parser(
 
 # endregion
 
+
+def can_manage_problem(user, pdat: datas.Problem | None) -> bool:
+    """Admins and the problem's owners (the same users who can edit it) can rejudge its submissions."""
+    return user.has(objs.Permission.admin) or (pdat is not None and user.id in pdat.new_datas.users)
+
 @ns.route("/submission")
 class Submission(Resource):
     @ns.doc("submit_code")
@@ -324,7 +329,7 @@ class Rejudge(Resource):
             if dat is None:
                 server.custom_abort(404, "Submission not found.")
             if args["cid"]:
-                if dat.contest.cid != args["cid"]:
+                if dat.contest is None or dat.contest.cid != args["cid"]:
                     server.custom_abort(400, "Submission does not belong to the specified contest.")
                 cdat: datas.Contest = datas.first(datas.Contest, cid=args["cid"])
                 if cdat is None:
@@ -334,7 +339,7 @@ class Rejudge(Resource):
             else:
                 if dat.contest_id is not None:
                     server.custom_abort(400, "Submission is part of a contest, specify CID.")
-                if not user.has(objs.Permission.admin) and (not dat.problem or user.id != dat.problem.user.username):
+                if not can_manage_problem(user, dat.problem):
                     server.custom_abort(403, "Permission denied to rejudge this submission.")
             if not dat.completed:
                 server.custom_abort(400, "Cannot rejudge an uncompleted submission.")
@@ -381,7 +386,7 @@ class RejudgeAll(Resource):
                 prob = datas.first(datas.Problem, pid=pid)
                 if prob is None:
                     server.custom_abort(404, "Problem not found.")
-                if not user.has(objs.Permission.admin) and (not prob.user or user.id != prob.user.username):
+                if not can_manage_problem(user, prob):
                     server.custom_abort(403, "Permission denied to rejudge submissions for this problem.")
                 status_query = datas.filter_by(datas.Submission, problem_id=prob.id, contest_id=None, completed=True)
 

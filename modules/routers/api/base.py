@@ -353,8 +353,8 @@ class File(MyField):
 
 def paging() -> list[MyField]:
     return [
-        Args("page", "Page number to retrieve", int, default=1),
-        Args("page_size", "Number of items per page", int, default=constants.page_size)
+        Args("page", "Page number to retrieve", int, required=False, default=1),
+        Args("page_size", "Number of items per page", int, required=False, default=constants.page_size)
     ]
 
 
