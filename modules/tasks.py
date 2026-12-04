@@ -254,6 +254,7 @@ def run_problem(pid: str, dat_id: int) -> None:
         gp = testcase.group
         is_sample = testcase.sample
         if scoring.should_skip(groups, gp):
+            scoring.record_skip(groups[gp])
             results[i] = objs.TestcaseResult(result=TaskResult.SKIP, info="Skipped")
             unsaved_count += 1
             continue

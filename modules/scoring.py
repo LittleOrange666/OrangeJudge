@@ -122,18 +122,31 @@ def init_groups(groups: dict[str, objs.TestcaseGroup], testcases: list[objs.Test
     return running
 
 
+def _dependency_failed(gp: objs.RunningTestcaseGroup) -> bool:
+    """A dependency fails when it was skipped itself, or when it has been judged and gained nothing."""
+    return gp.result is TaskResult.SKIP or (gp.cnt > 0 and gp.is_zero())
+
+
 def should_skip(groups: dict[str, objs.RunningTestcaseGroup], group: str) -> bool:
     """
-    Check the group's dependencies before judging one of its testcases.
+    Check whether the next testcase of a group should be skipped instead of judged.
 
-    A group whose dependency has no score is marked SKIP; a ``min`` group that has already lost its score skips the
-    rest of its testcases.
+    A group with a failed dependency gets no score and skips all of its testcases (``save_groups`` orders groups
+    so that dependencies are judged first). A ``min`` group that has already lost its score skips the rest of its
+    testcases.
     """
     gp = groups[group]
-    for k in gp.dependency:
-        if groups[k].is_zero():
-            gp.result = TaskResult.SKIP
+    if gp.result is not TaskResult.SKIP and any(_dependency_failed(groups[k]) for k in gp.dependency):
+        gp.result = TaskResult.SKIP
+        gp.gained_score = 0
+    if gp.result is TaskResult.SKIP:
+        return True
     return gp.is_zero() and gp.rule is TestcaseRule.min
+
+
+def record_skip(gp: objs.RunningTestcaseGroup) -> None:
+    """Count a skipped testcase as done, so a fully processed group is no longer reported as PENDING."""
+    gp.cnt += 1
 
 
 def record_testcase(gp: objs.RunningTestcaseGroup, result: TaskResult, score: float) -> None:

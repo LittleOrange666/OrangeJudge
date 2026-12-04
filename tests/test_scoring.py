@@ -102,6 +102,7 @@ def judge(groups, cases, top_score=100):
     results = []
     for (g, result, score) in cases:
         if scoring.should_skip(running, g):
+            scoring.record_skip(running[g])
             results.append(TaskResult.SKIP)
             continue
         scoring.record_testcase(running[g], result, score)
@@ -124,7 +125,7 @@ def test_min_group_fails_and_skips_rest():
     assert total == 0
     assert results == [OK, WA, TaskResult.SKIP]
     assert groups["default"].result is WA
-    assert groups["default"].to_result().result is TaskResult.PENDING  # skipped testcase never counted
+    assert groups["default"].to_result().result is WA  # skipped testcases count as done, not PENDING
 
 
 def test_min_group_takes_lowest_partial_score():
@@ -162,19 +163,82 @@ def test_empty_avg_group_gets_full_score_but_is_not_reported():
     assert total == 100  # ...and not added to the total
 
 
-def test_dependency_marks_group_skipped():
-    groups = {"g1": TestcaseGroup(score=50), "g2": TestcaseGroup(score=50, dependency=["g1"])}
-    _, running, _ = judge(groups, [("g1", WA, 0), ("g2", OK, 100)])
-    assert running["g2"].result is TaskResult.SKIP
+SKIP = TaskResult.SKIP
 
 
-@pytest.mark.xfail(strict=True, reason="known bug: a failed dependency only relabels the group as SKIP; "
-                                       "its testcases still run and keep their score")
-def test_failed_dependency_zeroes_dependent_group():
+def test_failed_dependency_skips_dependent_group():
     groups = {"g1": TestcaseGroup(score=50), "g2": TestcaseGroup(score=50, dependency=["g1"])}
-    total, _, results = judge(groups, [("g1", WA, 0), ("g2", OK, 100)])
-    assert results[1] is TaskResult.SKIP
+    total, running, results = judge(groups, [("g1", WA, 0), ("g2", OK, 100), ("g2", OK, 100)])
+    assert results == [WA, SKIP, SKIP]
     assert total == 0
+    assert running["g2"].gained_score == 0
+    assert running["g2"].to_result().result is SKIP
+
+
+def test_failed_dependency_zeroes_avg_group():
+    # an avg group that judges nothing would get its full score; a skipped one must not
+    groups = {"g1": TestcaseGroup(score=40), "g2": TestcaseGroup(score=60, rule=TestcaseRule.avg,
+                                                                 dependency=["g1"])}
+    total, running, results = judge(groups, [("g1", TLE, 0), ("g2", OK, 100)])
+    assert results == [TLE, SKIP]
+    assert running["g2"].gained_score == 0
+    assert total == 0
+
+
+def test_passed_dependency_does_not_skip():
+    groups = {"g1": TestcaseGroup(score=40), "g2": TestcaseGroup(score=60, dependency=["g1"])}
+    total, running, results = judge(groups, [("g1", OK, 100), ("g2", OK, 100)])
+    assert results == [OK, OK]
+    assert total == 100
+    assert running["g2"].result is OK
+
+
+def test_partial_avg_dependency_does_not_skip():
+    groups = {"g1": TestcaseGroup(score=40, rule=TestcaseRule.avg),
+              "g2": TestcaseGroup(score=60, dependency=["g1"])}
+    total, _, results = judge(groups, [("g1", WA, 0), ("g1", OK, 100), ("g2", OK, 100)])
+    assert results == [WA, OK, OK]
+    assert total == 20 + 60
+
+
+def test_dependency_that_has_not_run_does_not_skip():
+    # save_groups orders dependencies first; an unjudged avg group (score 0 so far) is not a failure
+    groups = {"g2": TestcaseGroup(score=60, dependency=["g1"]),
+              "g1": TestcaseGroup(score=40, rule=TestcaseRule.avg)}
+    _, _, results = judge(groups, [("g2", OK, 100), ("g1", OK, 100)])
+    assert results == [OK, OK]
+
+
+def test_skipped_dependency_propagates():
+    groups = {"g1": TestcaseGroup(score=20), "g2": TestcaseGroup(score=30, rule=TestcaseRule.avg,
+                                                                 dependency=["g1"]),
+              "g3": TestcaseGroup(score=50, dependency=["g2"])}
+    total, _, results = judge(groups, [("g1", WA, 0), ("g2", OK, 100), ("g3", OK, 100)])
+    assert results == [WA, SKIP, SKIP]
+    assert total == 0
+
+
+def test_pretest_only_run_does_not_trigger_dependency_skip():
+    # in a pretest-only run, run_problem records non-pretest testcases as (OK, top_score) and shows them as PASS
+    groups = {"g1": TestcaseGroup(score=40), "g2": TestcaseGroup(score=60, dependency=["g1"])}
+    total, running, results = judge(groups, [("g1", OK, 100), ("g1", OK, 100), ("g2", OK, 100)])
+    assert results == [OK, OK, OK]
+    assert running["g1"].result is OK and running["g2"].result is OK
+    assert total == 100
+
+
+def test_failed_pretest_skips_dependent_pretests():
+    groups = {"g1": TestcaseGroup(score=40), "g2": TestcaseGroup(score=60, dependency=["g1"])}
+    _, _, results = judge(groups, [("g1", WA, 0), ("g1", OK, 100), ("g2", OK, 100)])
+    assert results == [WA, SKIP, SKIP]
+
+
+def test_any_failed_dependency_skips():
+    groups = {"g1": TestcaseGroup(score=30), "g2": TestcaseGroup(score=30),
+              "g3": TestcaseGroup(score=40, dependency=["g1", "g2"])}
+    total, _, results = judge(groups, [("g1", OK, 100), ("g2", WA, 0), ("g3", OK, 100)])
+    assert results == [OK, WA, SKIP]
+    assert total == 30
 
 
 def test_tasks_module_imports():
