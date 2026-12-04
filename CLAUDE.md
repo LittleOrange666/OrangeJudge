@@ -31,6 +31,8 @@ MYSQL_DB=orangejudge MYSQL_USER=orangejudgeuser MYSQL_PASSWORD=orangejudgepasswo
 - `tests/conftest.py` 在 session 開始時切到暫存工作目錄（modules 在 import 時就會讀寫 `data/`、`langs/`、`testlib/`），把 Redis 換成 fakeredis、把 SMTP（`login.py` import 時就會連線）換成 stub，所以不需要 Redis、judge_server 或網路。API 測試用 `app`、`users`（root／admin／maker／maker2／user，各有 API key）、`api`（帶 `api-key` header 的 test client）這幾個 fixture，共用一個 SQLite DB，名稱要用 `unique` fixture 避免衝突。rate limiter 在測試中是關閉的。
 - 比賽時間相關的測試用 `test_contest_access.py` 的 `clock` fixture 凍結 `datas.datetime.now()`。
 - 已知但未修的問題以 `xfail(strict=True)` 標記，修好後要拿掉 xfail。
+- 端對端測試（`tests/e2e/`，一般執行時會略過）：`tools/run_e2e.sh`（需要 docker，約 20 秒），只跑 E2E 用 `tools/run_e2e.sh tests/e2e`。它啟動 `docker-compose-e2e.yml`（compose 專案 `orangejudge-e2e`，不對外開 port，跑完會 `down -v`），裡面有一個全新的 judge_server，以及一個以 root 執行 pytest 的測試容器，兩者共用 sandbox volume。後端必須以 root 執行，因為沙盒靠 chown／chmod 隔離，所以 E2E 不能直接在 WSL 用一般使用者跑。測試映像以 `orange_judge` 映像為底（`tests/e2e/Dockerfile` 的 `BASE_IMAGE`），只提供依賴套件，程式碼以唯讀方式掛進容器；`requirements.txt` 有改時要換成新的底層映像。judge_server 的版本用 `JUDGE_SERVER_VERSION` 指定，預設值要和 `docker-compose.yml` 保持一致。
+- E2E 的題目透過 API 建立（`make_problem`），建立版本由真的 background action runner 執行（在測試程序裡用執行緒跑）；提交用 `judge_code` 送出後，同步呼叫 `tasks.runner` 評測。目前只有 C/C++（repo 的 `langs/` 只有這些），還沒涵蓋互動題、output-only 和 special checker。
 - 計分和 verdict 規則放在 `modules/scoring.py`（純函式，`tasks.run_problem` 呼叫它），改計分時一併改 `tests/test_scoring.py`。
 
 ## 發佈

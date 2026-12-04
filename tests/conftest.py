@@ -22,6 +22,10 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 
+# the end-to-end tests need a real judge_server; they only run inside docker-compose-e2e.yml (tools/run_e2e.sh)
+E2E = os.environ.get("ORANGEJUDGE_E2E") == "1"
+collect_ignore = [] if E2E else ["e2e"]
+
 
 class _NoSMTP:
     def __init__(self, *args, **kwargs):
@@ -51,8 +55,13 @@ def pytest_sessionstart(session):
     if not sys.platform.startswith("linux"):
         pytest.exit("OrangeJudge tests only run on Linux (use WSL on Windows)", returncode=4)
     workdir = Path(tempfile.mkdtemp(prefix="orangejudge-test-"))
-    for name in ("data", "tmp", "sandbox"):
+    for name in ("data", "tmp"):
         (workdir / name).mkdir()
+    shared_sandbox = os.environ.get("ORANGEJUDGE_TEST_SANDBOX")  # the volume shared with judge_server
+    if shared_sandbox:
+        (workdir / "sandbox").symlink_to(shared_sandbox)
+    else:
+        (workdir / "sandbox").mkdir()
     for name in ("langs", "testlib"):
         (workdir / name).symlink_to(REPO / name)
     os.chdir(workdir)
@@ -138,6 +147,12 @@ class Api:
 
 @pytest.fixture
 def api(app):
+    return Api(app.test_client())
+
+
+@pytest.fixture(scope="session")
+def session_api(app):
+    """Like `api`, for session- or module-scoped fixtures."""
     return Api(app.test_client())
 
 

@@ -1,0 +1,105 @@
+"""
+End-to-end fixtures: problems are built and versions created through the API and the real background action
+runner, and submissions are judged by tasks.runner against a real judge_server.
+"""
+import json
+import threading
+import time
+from dataclasses import dataclass
+
+import pytest
+
+
+@pytest.fixture(scope="session")
+def judge_app(app):
+    from modules import executing, judge, problemsetting
+    with app.app_context():
+        judge.init()
+        executing.init()  # measures each language's base time/memory, like the real server
+
+    def background_runner():
+        with app.app_context():
+            try:
+                problemsetting.runner()
+            except (EOFError, OSError):  # the queue is closed when the test process exits
+                pass
+
+    problemsetting.root_folder = problemsetting.Path.cwd().absolute()
+    threading.Thread(target=background_runner, daemon=True).start()
+    return app
+
+
+def wait_background_action(pid: str, timeout: float = 120):
+    from modules import problemsetting
+    from modules.constants import preparing_problem_path
+    deadline = time.time() + timeout
+    while problemsetting.check_background_action(pid) is not None:
+        if time.time() > deadline:
+            raise TimeoutError(f"background action of problem {pid} did not finish")
+        time.sleep(0.2)
+    idx = (preparing_problem_path / pid / "background_action_cnt").read_text()
+    result = json.loads((preparing_problem_path / pid / "actions" / f"{idx}.json").read_text())
+    log = (preparing_problem_path / pid / "actions" / f"{idx}.log").read_text()
+    assert result["success"], f"background action {result['action']!r} failed:\n{log}"
+
+
+def ok(resp):
+    assert resp.status_code == 200, resp.get_json()
+    return resp.get_json()["data"]
+
+
+def build_problem(app, api, maker, testcases, general=None) -> str:
+    """
+    Build and publish a problem through the API, using the default checker (testlib lcmp).
+
+    testcases: list of (input, answer) strings. general: overrides for save_general_info (e.g. timelimit).
+    """
+    pid = ok(api.post("/problem", maker, data={"name": "E2E"}))["pid"]
+    for i, (inp, ans) in enumerate(testcases):
+        ok(api.post(f"/problem/{pid}/manage/testcase", maker,
+                    data={"input_name": f"{i}.in", "output_name": f"{i}.out",
+                          "input_content": inp, "output_content": ans}))
+    if general:
+        form = {"title": "E2E", "ac_info": "", "timelimit": "1000", "memorylimit": "256",
+                "show_testcase": "no", "show_checker": "no"} | general
+        ok(api.put(f"/problem/{pid}/manage/general", maker, data=form))
+    ok(api.post(f"/problem/{pid}/manage/version", maker, data={"description": "e2e"}))
+    with app.app_context():
+        wait_background_action(pid)
+    return pid
+
+
+@pytest.fixture(scope="session")
+def make_problem(judge_app, session_api, users):
+    """make_problem(testcases, general=None) -> pid; session scoped so module fixtures can share problems."""
+    return lambda testcases, general=None: build_problem(judge_app, session_api, users["maker"], testcases,
+                                                         general)
+
+
+@dataclass
+class Judged:
+    flag: str  # simple_result_flag, e.g. OK / WA / CE / PARTIAL
+    simple: str  # simple_result, e.g. "AC", "WA 0%"
+    results: list  # TaskResult of each testcase
+    total_score: float
+    ce_msg: str | None
+
+
+@pytest.fixture
+def judge_code(judge_app, api, users):
+    """Submit code through the API, judge it synchronously and return the outcome."""
+    from modules import datas, tasks
+
+    def submit(pid, code, lang="C++17"):
+        idx = int(ok(api.post("/submission", users["maker"], data={"pid": pid, "lang": lang, "code": code}))
+                  ["submission_id"])
+        tasks.runner(idx, pid)
+        with judge_app.app_context(), datas.SessionContext():
+            dat = datas.get_by_id(datas.Submission, idx)
+            assert dat.completed
+            assert not dat.datas.JE, "judge error, see data/logs/" + dat.datas.log_uuid
+            res = dat.results
+            return Judged(dat.simple_result_flag, dat.simple_result, [r.result.name for r in res.results],
+                          res.total_score, dat.ce_msg)
+
+    return submit

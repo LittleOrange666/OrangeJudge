@@ -1,0 +1,42 @@
+# End-to-end tests: a fresh judge_server plus a test runner that plays the backend (as root, like the real
+# backend container) and shares the sandbox volume with it. Nothing is published to the host, so this does not
+# collide with a running deployment. Run with tools/run_e2e.sh.
+name: orangejudge-e2e
+services:
+    judge_server:
+        image: littleorange666/judge_server:${JUDGE_SERVER_VERSION:-1.6.3}
+        read_only: true
+        cap_drop:
+            - SETPCAP
+            - MKNOD
+            - NET_BIND_SERVICE
+            - SYS_CHROOT
+            - SETFCAP
+            - FSETID
+        tmpfs:
+            - /tmp
+        volumes:
+            - sandbox:/sandbox
+            - ./langs:/langs:ro
+        healthcheck:
+          test: ["CMD", "python3", "-c", "import http.client; c=http.client.HTTPConnection('localhost', 8000); c.request('GET', '/health_check'); r=c.getresponse(); exit(0) if r.status < 400 else exit(1)"]
+          interval: 5s
+          start_period: 5s
+          timeout: 3s
+          retries: 10
+    tests:
+        build:
+            context: .
+            dockerfile: tests/e2e/Dockerfile
+        depends_on:
+            judge_server:
+                condition: service_healthy
+        volumes:
+            - .:/repo:ro
+            - sandbox:/sandbox
+        environment:
+            - JUDGER_URL=http://judge_server:8000
+            - ORANGEJUDGE_E2E=1
+            - ORANGEJUDGE_TEST_SANDBOX=/sandbox
+volumes:
+    sandbox:
