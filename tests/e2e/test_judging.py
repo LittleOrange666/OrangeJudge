@@ -44,13 +44,11 @@ int main() { volatile unsigned x = 0; while (true) x++; }
 #include <vector>
 int main() { std::vector<char> v(100 << 20, 1); printf("%d\n", v[12345]); }
 """, "MLE", ["MLE", "SKIP", "SKIP"]),
-    pytest.param("allocation far above the memory limit", r"""
+    ("allocation far above the memory limit", r"""
 #include <cstdio>
 #include <vector>
 int main() { std::vector<char> v(512 << 20, 1); printf("%d\n", v[12345]); }
-""", "MLE", ["MLE", "SKIP", "SKIP"], marks=pytest.mark.xfail(
-        strict=True, reason="known judge_server bug: the failed allocation calls abort(), whose syscalls are not in "
-                            "the c_cpp seccomp whitelist, so the program is killed with SIGSYS and judged RF")),
+""", "MLE", ["MLE", "SKIP", "SKIP"]),
     ("segmentation fault", r"""
 int main() { volatile int *p = nullptr; *p = 1; }
 """, "RE", ["RE", "SKIP", "SKIP"]),

@@ -28,7 +28,7 @@ services:
           timeout: 5s
           retries: 5
     judge_server:
-        image: littleorange666/judge_server:1.6.3
+        image: littleorange666/judge_server:1.6.4
         read_only: true
         restart: on-failure
         cap_drop:

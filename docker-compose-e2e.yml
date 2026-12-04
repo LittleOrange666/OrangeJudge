@@ -4,7 +4,7 @@
 name: orangejudge-e2e
 services:
     judge_server:
-        image: littleorange666/judge_server:${JUDGE_SERVER_VERSION:-1.6.3}
+        image: littleorange666/judge_server:${JUDGE_SERVER_VERSION:-1.6.4}
         read_only: true
         cap_drop:
             - SETPCAP
