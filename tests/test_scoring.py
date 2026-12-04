@@ -1,0 +1,188 @@
+import pytest
+
+from modules import scoring
+from modules.objs import Result, TaskResult, TestcaseGroup, Testcase, TestcaseRule
+
+
+# ---------- checker ----------
+
+@pytest.mark.parametrize("code, expected", [
+    (0, (TaskResult.OK, 100)),
+    (1, (TaskResult.WA, 0)),
+    (2, (TaskResult.PE, 0)),
+    (3, (TaskResult.FAIL, 0)),
+    (4, (TaskResult.DIRT, 0)),
+    (42, (TaskResult.FAIL, 0)),  # unknown exit code is a checker failure
+])
+def test_checker_exit_codes(code, expected):
+    assert scoring.checker_verdict(code, "", 100) == expected
+
+
+@pytest.mark.parametrize("stderr, expected", [
+    ("points 50", (TaskResult.PARTIAL, 50)),
+    ("points 37.5 almost", (TaskResult.PARTIAL, 37.5)),
+    ("points 100", (TaskResult.OK, 100)),
+    ("points 150", (TaskResult.OK, 150)),
+    ("points abc", (TaskResult.PARTIAL, 0)),
+    ("points", (TaskResult.PARTIAL, 0)),
+    ("points -5", (TaskResult.PARTIAL, 0)),
+])
+def test_checker_points(stderr, expected):
+    assert scoring.checker_verdict(7, stderr, 100) == expected
+
+
+def test_checker_partially_correct_uses_exit_code_as_score():
+    assert scoring.checker_verdict(60, "partially correct", 100) == (TaskResult.PARTIAL, 60)
+    assert scoring.checker_verdict(100, "partially correct", 100) == (TaskResult.OK, 100)
+
+
+def test_checker_respects_top_score():
+    assert scoring.checker_verdict(0, "ok", 200) == (TaskResult.OK, 200)
+    assert scoring.checker_verdict(7, "points 150", 200) == (TaskResult.PARTIAL, 150)
+
+
+# ---------- codechecker ----------
+
+@pytest.mark.parametrize("code, stderr, expected", [
+    (0, "", (TaskResult.OK, 100)),
+    (1, "", (TaskResult.WA, 0)),
+    (42, "", (TaskResult.JE, 0)),  # unlike the checker, unknown means judge error
+    (7, "points 30", (TaskResult.POINTS, 30)),
+    (7, "points ???", (TaskResult.POINTS, 100)),  # unparsable points keep the full score
+    (40, "partially correct", (TaskResult.OK, 40)),
+])
+def test_codechecker_verdict(code, stderr, expected):
+    assert scoring.codechecker_verdict(code, stderr, 100) == expected
+
+
+@pytest.mark.parametrize("cc_name, cc_score, ret, score, expected", [
+    (TaskResult.OK, 100, (TaskResult.OK, ""), 100, ((TaskResult.OK, ""), 100)),
+    (TaskResult.POINTS, 50, (TaskResult.OK, ""), 100, ((TaskResult.OK, ""), 50)),
+    (TaskResult.POINTS, 50, (TaskResult.PARTIAL, ""), 40, ((TaskResult.PARTIAL, ""), 20)),
+    (TaskResult.WA, 0, (TaskResult.OK, "ok"), 100, ((TaskResult.WA, "ok (Codechecker WA)"), 0)),
+    (TaskResult.WA, 0, (TaskResult.TLE, "slow"), 0, ((TaskResult.TLE, "slow"), 0)),
+])
+def test_apply_codechecker(cc_name, cc_score, ret, score, expected):
+    assert scoring.apply_codechecker(ret, score, cc_name, cc_score, 100) == expected
+
+
+# ---------- run result ----------
+
+def make_result(result="AC", exit_code=0, signal=0, error=""):
+    return Result(cpu_time=10, real_time=10, memory=1024, signal=signal, exit_code=exit_code, error=error,
+                  result=result, error_id=0, result_id=0)
+
+
+@pytest.mark.parametrize("kwargs, expected", [
+    (dict(), None),
+    (dict(result="JE", error="boom"), (TaskResult.JE, "boom")),
+    (dict(result="TLE"), (TaskResult.TLE, "Execution time is too long")),
+    (dict(result="MLE"), (TaskResult.MLE, "Memory usage is too large")),
+    (dict(exit_code=153), (TaskResult.OLE, "Output too large")),
+    (dict(result="RE", signal=25), (TaskResult.OLE, "Output too large")),
+    (dict(result="RE", signal=31), (TaskResult.RF, "Violation of seccomp rules")),
+    (dict(result="RE", exit_code=139), (TaskResult.RE, "記憶體區段錯誤！")),
+    (dict(result="RE", exit_code=5), (TaskResult.RE, "Runtime Error")),
+    (dict(result="TLE", exit_code=153), (TaskResult.TLE, "Execution time is too long")),
+])
+def test_run_verdict(kwargs, expected):
+    assert scoring.run_verdict(make_result(**kwargs)) == expected
+
+
+# ---------- groups ----------
+
+def judge(groups, cases, top_score=100):
+    """
+    Replay the group bookkeeping of tasks.run_problem.
+
+    cases: list of (group, result, score). Returns (total, running groups, per-testcase results).
+    """
+    testcases = [Testcase(in_file="", out_file="", group=g) for g, _, _ in cases]
+    running = scoring.init_groups(groups, testcases, top_score)
+    results = []
+    for (g, result, score) in cases:
+        if scoring.should_skip(running, g):
+            results.append(TaskResult.SKIP)
+            continue
+        scoring.record_testcase(running[g], result, score)
+        results.append(result)
+    return scoring.finalize_groups(running, top_score), running, results
+
+
+OK, WA, TLE = TaskResult.OK, TaskResult.WA, TaskResult.TLE
+
+
+def test_all_ok_default_group():
+    total, groups, _ = judge({}, [("default", OK, 100)] * 3)
+    assert total == 100
+    assert groups["default"].to_result().result is OK
+
+
+def test_min_group_fails_and_skips_rest():
+    total, groups, results = judge({"default": TestcaseGroup()},
+                                   [("default", OK, 100), ("default", WA, 0), ("default", OK, 100)])
+    assert total == 0
+    assert results == [OK, WA, TaskResult.SKIP]
+    assert groups["default"].result is WA
+    assert groups["default"].to_result().result is TaskResult.PENDING  # skipped testcase never counted
+
+
+def test_min_group_takes_lowest_partial_score():
+    total, _, _ = judge({}, [("default", TaskResult.PARTIAL, 80), ("default", TaskResult.PARTIAL, 30)])
+    assert total == 30
+
+
+def test_avg_group_averages():
+    groups = {"default": TestcaseGroup(score=100, rule=TestcaseRule.avg)}
+    total, running, _ = judge(groups, [("default", OK, 100), ("default", WA, 0), ("default", OK, 100),
+                                       ("default", TLE, 0)])
+    assert total == 50
+    assert running["default"].result is TaskResult.PARTIAL
+
+
+def test_weighted_subtasks():
+    groups = {"g1": TestcaseGroup(score=30), "g2": TestcaseGroup(score=70, rule=TestcaseRule.avg)}
+    total, running, _ = judge(groups, [("g1", OK, 100), ("g2", OK, 100), ("g2", WA, 0)])
+    assert running["g1"].gained_score == 30
+    assert running["g2"].gained_score == 35
+    assert total == 65
+
+
+def test_top_score_scaling():
+    groups = {"g1": TestcaseGroup(score=40), "g2": TestcaseGroup(score=60)}
+    total, _, _ = judge(groups, [("g1", OK, 200), ("g2", TaskResult.PARTIAL, 100)], top_score=200)
+    assert total == 40 + 30
+
+
+def test_empty_avg_group_gets_full_score_but_is_not_reported():
+    groups = {"default": TestcaseGroup(), "empty": TestcaseGroup(score=20, rule=TestcaseRule.avg)}
+    total, running, _ = judge(groups, [("default", OK, 100)])
+    assert running["empty"].gained_score == 20
+    assert running["empty"].target_cnt == 0  # excluded from group_results
+    assert total == 100  # ...and not added to the total
+
+
+def test_dependency_marks_group_skipped():
+    groups = {"g1": TestcaseGroup(score=50), "g2": TestcaseGroup(score=50, dependency=["g1"])}
+    _, running, _ = judge(groups, [("g1", WA, 0), ("g2", OK, 100)])
+    assert running["g2"].result is TaskResult.SKIP
+
+
+@pytest.mark.xfail(strict=True, reason="known bug: a failed dependency only relabels the group as SKIP; "
+                                       "its testcases still run and keep their score")
+def test_failed_dependency_zeroes_dependent_group():
+    groups = {"g1": TestcaseGroup(score=50), "g2": TestcaseGroup(score=50, dependency=["g1"])}
+    total, _, results = judge(groups, [("g1", WA, 0), ("g2", OK, 100)])
+    assert results[1] is TaskResult.SKIP
+    assert total == 0
+
+
+def test_tasks_module_imports():
+    from modules import tasks
+    assert tasks.scoring is scoring
+
+
+def test_init_groups_does_not_mutate_problem_groups():
+    groups = {"g1": TestcaseGroup()}
+    scoring.init_groups(groups, [], 100)
+    assert list(groups) == ["g1"]

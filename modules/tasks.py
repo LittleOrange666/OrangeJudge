@@ -28,7 +28,7 @@ from pathlib import Path
 import yaml
 from loguru import logger
 
-from . import executing, constants, tools, locks, datas, config, judge, objs, pubs
+from . import executing, constants, tools, locks, datas, config, judge, objs, pubs, scoring
 from .constants import log_path
 from .judge import SandboxUser
 from .objs import TaskResult
@@ -167,7 +167,6 @@ def run_problem(pid: str, dat_id: int) -> None:
     simple_result = "pretest passed" if just_pretest else "AC"
     top_score = problem_info.top_score
     total_score = 0
-    groups: dict[str, objs.RunningTestcaseGroup] = {}
     appeared_result = set()
     codechecker_msg = ""
     out_info.protected = protected
@@ -200,18 +199,7 @@ def run_problem(pid: str, dat_id: int) -> None:
         env.path("codechecker_result.txt").full.write_text(res.stdout)
         (dat_path / "codechecker_result.txt").write_text(res.stdout)
         codechecker_msg = res.stderr
-        if res.stderr.startswith("partially correct"):
-            codechecker_score = res.return_code
-        else:
-            codechecker_name = constants.checker_exit_codes.get(res.return_code, TaskResult.JE)
-            if codechecker_name is TaskResult.OK:
-                codechecker_score = top_score
-            elif codechecker_name is TaskResult.POINTS:
-                st = res.stderr.split(" ")
-                if len(st) > 1 and st[1].replace(".", "", 1).isdigit():
-                    codechecker_score = float(st[1])
-            else:
-                codechecker_score = 0
+        codechecker_name, codechecker_score = scoring.codechecker_verdict(res.return_code, res.stderr, top_score)
     out_info.codechecker_msg = codechecker_msg
     checker = env.send_file(p_path / problem_info.checker.name, SandboxUser.judge.executable)
     checker_cmd = executing.langs[problem_info.checker.lang].get_execmd(checker)
@@ -219,15 +207,8 @@ def run_problem(pid: str, dat_id: int) -> None:
     outputs_path = dat_path / "outputs"
     testcase_path = dat_path / "testcases"
     testcase_path.mkdir(parents=True, exist_ok=True)
-    groups_ = problem_info.groups
-    if "default" not in groups_:
-        groups_["default"] = objs.TestcaseGroup()
-    for k, v in groups_.items():
-        groups[k] = objs.RunningTestcaseGroup(
-            score=v.score, rule=v.rule, dependency=v.dependency,
-            gained_score=top_score if v.rule is objs.TestcaseRule.min else 0
-        )
     testcases = problem_info.ordered_testcases()
+    groups = scoring.init_groups(problem_info.groups, testcases, top_score)
     results = [objs.TestcaseResult(completed=False, result=TaskResult.PENDING, info="Waiting for judge")
                for _ in range(len(testcases))]
 
@@ -264,33 +245,15 @@ def run_problem(pid: str, dat_id: int) -> None:
         env.protected(ans_path_, in_path_, out_path_)
         if judge.is_tle(checker_out):
             return TaskResult.FAIL, "Checker 執行時間過長", 0
-        score_ = 0
-        if checker_out.stderr.startswith("partially correct"):
-            score_ = checker_out.return_code
-            name_ = TaskResult.OK if score_ >= top_score else TaskResult.PARTIAL
-        else:
-            name_ = constants.checker_exit_codes.get(checker_out.return_code, TaskResult.FAIL)
-            if name_ is TaskResult.OK:
-                score_ = top_score
-            elif name_ is TaskResult.POINTS:
-                st = checker_out.stderr.split(" ")
-                if len(st) > 1 and st[1].replace(".", "", 1).isdigit():
-                    score_ = float(st[1])
-                name_ = TaskResult.OK if score_ >= top_score else TaskResult.PARTIAL
-        return name_, checker_out.stderr, max(score_, 0)
+        name_, score_ = scoring.checker_verdict(checker_out.return_code, checker_out.stderr, top_score)
+        return name_, checker_out.stderr, score_
 
     unsaved_count = 0
     save_period = config.judge.save_period
-    for testcase in testcases:
-        gp = testcase.group
-        groups[gp].target_cnt += 1
     for i, testcase in enumerate(testcases):
         gp = testcase.group
         is_sample = testcase.sample
-        for k in groups[gp].dependency:
-            if groups[k].is_zero():
-                groups[gp].result = TaskResult.SKIP
-        if groups[gp].is_zero() and groups[gp].rule is objs.TestcaseRule.min:
+        if scoring.should_skip(groups, gp):
             results[i] = objs.TestcaseResult(result=TaskResult.SKIP, info="Skipped")
             unsaved_count += 1
             continue
@@ -352,24 +315,10 @@ def run_problem(pid: str, dat_id: int) -> None:
             else:
                 res = env.run(exec_cmd, tl, ml, in_path, out_path, user=SandboxUser.running,
                               seccomp_rule=lang.seccomp_rule, memory_limit_check_only=lang.memory_limit_check_only)
-            exit_code = str(res.exit_code)
             if ret[0] is not TaskResult.OK:
                 pass  # verdict already decided by the interactor
-            elif res.result == "JE":
-                ret = (TaskResult.JE, res.error)
-            elif res.result == "TLE":
-                ret = (TaskResult.TLE, "Execution time is too long")
-            elif res.result == "MLE":
-                ret = (TaskResult.MLE, "Memory usage is too large")
-            elif exit_code == "153" or res.signal == 25:
-                ret = (TaskResult.OLE, "Output too large")
-            elif res.result == "RE":
-                if res.signal == 31:
-                    ret = (TaskResult.RF, "Violation of seccomp rules")
-                elif exit_code in constants.exit_codes:
-                    ret = (TaskResult.RE, constants.exit_codes[exit_code])
-                else:
-                    ret = (TaskResult.RE, "Runtime Error")
+            elif (failed := scoring.run_verdict(res)) is not None:
+                ret = failed
             else:
                 process_cnt = interact_num if problem_info.is_interact else 1
                 time_usage = max(0, math.ceil(res.cpu_time - lang.base_time * process_cnt))
@@ -381,10 +330,7 @@ def run_problem(pid: str, dat_id: int) -> None:
                 name, info, score = check_output(in_file, ans_file, out_file)
                 ret = (name, info)
                 tools.create_truncated(Path(out_file), Path(out_file))
-        if codechecker_score < top_score:
-            score = score * codechecker_score / top_score
-            if codechecker_score == 0 and ret[0] is TaskResult.OK:
-                ret = (codechecker_name, ret[1] + f" (Codechecker {codechecker_name.name})")
+        ret, score = scoring.apply_codechecker(ret, score, codechecker_name, codechecker_score, top_score)
         if ret[0] == TaskResult.TLE:
             time_usage = tl
         result_tp = TaskResult.PASS if just_pretest and not testcase.pretest else ret[0]
@@ -393,25 +339,9 @@ def run_problem(pid: str, dat_id: int) -> None:
         if ret[0] is not TaskResult.OK:
             appeared_result.add(ret[0].name)
             simple_result = "NA"
-        if groups[gp].result is not ret[0] and groups[gp].result is TaskResult.OK:
-            if groups[gp].rule is objs.TestcaseRule.min:
-                groups[gp].result = ret[0]
-            else:
-                groups[gp].result = TaskResult.PARTIAL
-        if groups[gp].rule is objs.TestcaseRule.min:
-            groups[gp].gained_score = min(groups[gp].gained_score, score)
-        else:
-            groups[gp].gained_score += score
-        groups[gp].cnt += 1
+        scoring.record_testcase(groups[gp], ret[0], score)
         unsaved_count += 1
-    for o in groups.values():
-        if o.cnt:
-            if o.rule is objs.TestcaseRule.avg:
-                o.gained_score /= o.cnt
-            o.gained_score = o.gained_score * o.score / top_score
-            total_score += o.gained_score
-        elif o.rule is objs.TestcaseRule.avg:
-            o.gained_score = o.score
+    total_score = scoring.finalize_groups(groups, top_score)
     save_result(True)
 
 

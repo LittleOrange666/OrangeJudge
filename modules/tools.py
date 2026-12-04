@@ -358,7 +358,7 @@ def to_float(text: str) -> float:
 def to_datetime(text: str, **replace_kwargs) -> datetime:
     try:
         return datetime.fromtimestamp(to_float(text)).replace(**replace_kwargs)
-    except ValueError:
+    except (ValueError, OverflowError, OSError):
         server.custom_abort(400, "Invalid datetime format")
 
 

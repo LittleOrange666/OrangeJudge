@@ -27,7 +27,8 @@ MYSQL_DB=orangejudge MYSQL_USER=orangejudgeuser MYSQL_PASSWORD=orangejudgepasswo
 - 開發時可在 `data/config.yaml` 設 `debug.single_secret: true`（重啟不用重新登入）。
 - 前端：`.claude/launch.json` 的 `frontend-dev`（`npm run serve`，port 8090）；其 devServer 把 `/api` 代理到 `localhost:8781`，所以後端要把 `data/config.yaml` 的 `server.port` 設成 8781。
 - DB migration（Flask-Migrate，檔案在 `migrations/versions/`）：`export FLASK_APP=main:app; flask db migrate -m "..."; flask db upgrade`。
-- 沒有自動化測試或 linter。
+- 單元測試（pytest，只能在 Linux／WSL 跑）：`tools/run_tests.sh`，參數會轉給 pytest，例如 `tools/run_tests.sh tests/test_scoring.py -k dependency`。在 Windows 上用 `wsl.exe -d Ubuntu -- bash /mnt/c/.../OrangeJudge/tools/run_tests.sh`。venv 預設在 WSL 的 `~/.venvs/orangejudge`（第一次執行會自動建立），不要放進 OneDrive 上的 repo。`tests/conftest.py` 會在 session 開始時切到暫存工作目錄（因為 modules 在 import 時就會讀寫 `data/`、`langs/`），不需要 Redis 或 judge_server。沒有 linter。
+- 計分和 verdict 規則放在 `modules/scoring.py`（純函式，`tasks.run_problem` 呼叫它），改計分時一併改 `tests/test_scoring.py`。
 
 ## 發佈
 
