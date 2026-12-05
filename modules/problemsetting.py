@@ -477,6 +477,12 @@ def creating_version(pid: str, description: str):
         file = problem.compile_dat(codechecker, "codechecker", env)
         env.get_file(problem.path / file.inner, file)
         problem.codechecker = objs.ExecPtr(name=str(file.inner), lang=problem.lang(problem.codechecker_source).branch)
+    if problem.summary_source:
+        summary = objs.ProgramPtr(type=objs.ProgramType.my, name=problem.summary_source)
+        problem.check_missing(summary, "summary")
+        file = problem.compile_dat(summary, "summary", env)
+        env.get_file(problem.path / file.inner, file)
+        problem.summary = objs.ExecPtr(name=str(file.inner), lang=problem.lang(problem.summary_source).branch)
     if problem.gen_groups:
         generate_testcase(pid)
     validate_checker(problem.path / checker_file.inner, env)
@@ -1018,6 +1024,17 @@ def choose_codechecker(form: ImmutableMultiDict[str, str], dat: Problem) -> str 
         mode = "disabled"
     dat.codechecker_mode = objs.CodecheckerMode[mode]
     dat.codechecker_source = name
+    return "judge"
+
+
+@actions.bind
+def choose_summary(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Response:
+    name = form.get("my_summary") or ""
+    if name:
+        name = tools.safe_filename(name)
+        if not any(o.name == name for o in dat.files):
+            custom_abort(404, "File not found")
+    dat.summary_source = name
     return "judge"
 
 

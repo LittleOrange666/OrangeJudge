@@ -20,7 +20,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # Pure scoring helpers used by tasks.run_problem.
 # Nothing here touches the sandbox, the database or Flask, so the verdict and scoring rules can be unit tested.
 
-from typing import Callable
+import json
+import math
+from typing import Any, Callable
 
 from . import constants, objs
 from .objs import TaskResult, TestcaseRule
@@ -212,3 +214,81 @@ def finalize_groups(groups: dict[str, objs.RunningTestcaseGroup], top_score: flo
         elif o.rule is TestcaseRule.avg:
             o.gained_score = o.score
     return total_score
+
+
+# --- custom summary ----------------------------------------------------------------------------------------------
+
+class SummaryError(Exception):
+    """The problem's summary program failed or printed something unusable: the submission becomes a judge error."""
+
+
+# verdicts a summary program may give; JE, CE, SKIP... are decided by the judge itself
+SUMMARY_VERDICTS = frozenset({TaskResult.OK, TaskResult.PARTIAL, TaskResult.WA, TaskResult.TLE, TaskResult.MLE,
+                              TaskResult.RE, TaskResult.RF, TaskResult.PE, TaskResult.OLE})
+SUMMARY_MESSAGE_CHARS = 10000
+SUMMARY_SHOWN_OUTPUT_CHARS = 200
+
+
+def summary_meta(problem: str, submission_id: int, username: str, language: str, source_file: str,
+                 top_score: float, default_verdict: TaskResult, default_score: float,
+                 testcases: list[objs.Testcase], results: list[objs.TestcaseResult],
+                 groups: dict[str, objs.RunningTestcaseGroup]) -> dict[str, Any]:
+    """Build the JSON document given to the summary program (as the file named by argv[1])."""
+    return {
+        "problem": problem,
+        "submission_id": submission_id,
+        "username": username,
+        "language": language,
+        "source_file": source_file,
+        "top_score": top_score,
+        "default_verdict": default_verdict.name,
+        "default_score": default_score,
+        "testcases": [{"index": k, "group": testcase.group, "verdict": result.result.name, "score": result.score,
+                       "time": result.time, "memory": result.mem, "message": result.info, "sample": testcase.sample}
+                      for k, (testcase, result) in enumerate(zip(testcases, results), start=1)],
+        "groups": {name: {"score": gp.score, "rule": gp.rule.name, "dependency": gp.dependency,
+                          "verdict": gp.result.name, "gained_score": gp.gained_score}
+                   for name, gp in groups.items() if gp.target_cnt > 0},
+    }
+
+
+def summary_verdict(stdout: str, top_score: float, default_verdict: TaskResult,
+                    default_score: float) -> tuple[TaskResult, float, str]:
+    """
+    Read the summary program's stdout, a JSON object with the optional fields ``verdict`` (a TaskResult name such
+    as ``"OK"`` or ``"WA"``), ``score`` (0 to top_score, clamped) and ``message``. Missing fields keep the judge's
+    default result. Returns (verdict, score, message); OK with less than the full score becomes PARTIAL and PARTIAL
+    with the full score becomes OK. Raises SummaryError on anything else.
+    """
+    try:
+        data = json.loads(stdout)
+    except ValueError:
+        raise SummaryError(f"summary output is not JSON: {stdout[:SUMMARY_SHOWN_OUTPUT_CHARS]!r}") from None
+    if not isinstance(data, dict):
+        raise SummaryError("summary output must be a JSON object")
+    score = data.get("score", default_score)
+    if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score):
+        raise SummaryError(f"summary score must be a finite number, got {score!r}")
+    score = min(max(float(score), 0.0), float(top_score))
+    verdict = default_verdict
+    if "verdict" in data:
+        name = data["verdict"]
+        if not isinstance(name, str) or name not in TaskResult.__members__ or TaskResult[name] not in SUMMARY_VERDICTS:
+            allowed = ", ".join(sorted(v.name for v in SUMMARY_VERDICTS))
+            raise SummaryError(f"summary verdict must be one of {allowed}, got {name!r}")
+        verdict = TaskResult[name]
+    message = data.get("message", "")
+    if not isinstance(message, str):
+        raise SummaryError("summary message must be a string")
+    if verdict is TaskResult.OK and score < top_score:
+        verdict = TaskResult.PARTIAL
+    elif verdict is TaskResult.PARTIAL and score >= top_score:
+        verdict = TaskResult.OK
+    return verdict, score, message[:SUMMARY_MESSAGE_CHARS]
+
+
+def summary_simple_result(verdict: TaskResult, score: float) -> tuple[str, str]:
+    """(simple_result, simple_result_flag) of a submission whose result the summary program decided."""
+    if verdict is TaskResult.OK:
+        return "AC", TaskResult.OK.name
+    return f"{verdict.name} {score}%", verdict.name

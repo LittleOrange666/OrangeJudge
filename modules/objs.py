@@ -726,6 +726,8 @@ class ProblemInfo(metaclass=DataMeta):
         top_score (int): The top score for the problem.
         ac_info (str): AC information about the problem.
         default_code (dict[str, str]): The default code for the problem in different languages.
+        summary_source (str): The custom summary program (a problem file), or "" for the default scoring.
+        summary (ExecPtr): The executable of the custom summary program.
     """
     name: str = "unknown"
     timelimit: str = "1000"
@@ -759,6 +761,8 @@ class ProblemInfo(metaclass=DataMeta):
     top_score: int = 100
     ac_info: str = ""
     default_code: dict[str, str] = field(default_factory=dict)
+    summary_source: str = ""
+    summary: ExecPtr = field(default_factory=ExecPtr)
 
     def update(self, new_data: dict):
         """
@@ -854,6 +858,7 @@ class SubmissionResult(metaclass=DataMeta):
     total_score: float = 0.0
     protected: bool = False
     codechecker_msg: str = ""
+    summary_msg: str = ""
 
 
 class Permission(Enum):

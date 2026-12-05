@@ -80,6 +80,8 @@ email_max_length: int = 120
 display_name_max_length: int = 120
 name_max_length: int = 120  # problem and contest names
 filename_max_length: int = 100  # files a problem setter names or uploads
+problem_set_description_max_length: int = 5000
+problem_set_max_problems: int = 500
 
 email_subject: str = "OrangeJudge verification code ({0})"
 

@@ -302,6 +302,20 @@ class ChooseCodechecker(Resource):
         return do_action(pid, self.action_name, self.action_input)
 
 
+@ns.route("/summary")
+class ChooseSummary(Resource):
+    action_name = "choose_summary"
+    action_input = request_parser(
+        Form("my_summary", "Custom summary program filename, empty for the default scoring", str, required=False)
+    )
+
+    @ns.doc("problem_" + action_name)
+    @ns.expect(action_input)
+    def put(self, pid: str):
+        """Choose the custom summary program that decides the final verdict and score."""
+        return do_action(pid, self.action_name, self.action_input)
+
+
 @ns.route("/runner")
 class ChooseRunner(Resource):
     action_name = "choose_runner"

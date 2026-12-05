@@ -101,31 +101,36 @@ class Judged:
     groups: dict  # group name -> (TaskResult name, gained score)
     codechecker_msg: str
     times: list  # time usage (ms) of each testcase
+    summary_msg: str
 
 
-def judge_submission(app, pid: str, idx: int) -> Judged:
-    """Judge a submission synchronously and return the outcome."""
+def judge_submission(app, pid: str, idx: int, expect_je: bool = False) -> Judged | str:
+    """Judge a submission synchronously and return the outcome (with expect_je, the judge error log instead)."""
     from modules import datas, tasks
+    from modules.constants import log_path
     tasks.runner(idx, pid)
     with app.app_context(), datas.SessionContext():
         dat = datas.get_by_id(datas.Submission, idx)
         assert dat.completed
+        if expect_je:
+            assert dat.datas.JE, dat.simple_result
+            return (log_path / f"{dat.datas.log_uuid}.log").read_text()
         assert not dat.datas.JE, "judge error, see data/logs/" + dat.datas.log_uuid
         res = dat.results
         return Judged(dat.simple_result_flag, dat.simple_result, [r.result.name for r in res.results],
                       res.total_score, dat.ce_msg, [r.score for r in res.results], [r.info for r in res.results],
                       {k: (v.result.name, v.gained_score) for k, v in res.group_results.items()},
-                      res.codechecker_msg, [r.time for r in res.results])
+                      res.codechecker_msg, [r.time for r in res.results], res.summary_msg)
 
 
 @pytest.fixture
 def judge_code(judge_app, api, users):
     """Submit code through the API, judge it synchronously and return the outcome."""
 
-    def submit(pid, code, lang="C++17"):
+    def submit(pid, code, lang="C++17", expect_je=False):
         idx = int(ok(api.post("/submission", users["maker"], data={"pid": pid, "lang": lang, "code": code}))
                   ["submission_id"])
-        return judge_submission(judge_app, pid, idx)
+        return judge_submission(judge_app, pid, idx, expect_je)
 
     return submit
 

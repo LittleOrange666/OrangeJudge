@@ -496,10 +496,30 @@ class Announcement(db.Model):
     question = db.Column(db.Boolean, default=False, nullable=False)
 
 
+class ProblemSet(db.Model):
+    """
+    A list of public problems an administrator groups together (e.g. by topic).
+
+    Attributes:
+        id (int): The primary key for the problem set.
+        name (str): The name of the problem set.
+        description (str): The description of the problem set.
+        problems (list[str]): The pids of the problems, in display order. Problems that are deleted or no longer
+            public stay in the list but are not shown.
+    """
+    __tablename__ = 'problem_sets'
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    name = db.Column(db.String(120), nullable=False)
+    description = db.Column(db.Text, nullable=False)
+    problems = db.Column(db.JSON, nullable=False)
+
+
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 # Databases made by create_all() before migrations ran at startup have no alembic_version table;
 # they are taken to be at this revision, the last one before migrations were applied automatically.
 LEGACY_BASELINE_REVISION = "168211d17a55"
+# create_all() databases are recognised by the newest table or column they already have
+PASSWORD_HASH_REVISION = "5f2a9c3e7b14"
 
 
 def upgrade_schema(engine: sa.engine.Engine | None = None) -> None:
@@ -521,7 +541,12 @@ def upgrade_schema(engine: sa.engine.Engine | None = None) -> None:
         inspector = sa.inspect(conn)
         if current is None and inspector.has_table("users"):
             columns = {col["name"] for col in inspector.get_columns("users")}
-            current = head if "password_hash" in columns else LEGACY_BASELINE_REVISION
+            if inspector.has_table("problem_sets"):
+                current = head
+            elif "password_hash" in columns:
+                current = PASSWORD_HASH_REVISION
+            else:
+                current = LEGACY_BASELINE_REVISION
             ctx.stamp(script, current)
         if current == head:
             return

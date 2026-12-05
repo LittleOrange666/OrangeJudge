@@ -17,6 +17,7 @@ You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
+import json
 import math
 import queue
 import threading
@@ -211,6 +212,20 @@ def run_problem(pid: str, dat_id: int) -> None:
     results = [objs.TestcaseResult(completed=False, result=TaskResult.PENDING, info="Waiting for judge")
                for _ in range(len(testcases))]
 
+    summary_result: tuple[str, str] | None = None  # (simple_result, flag) decided by the custom summary program
+
+    def default_simple_result(completed: bool) -> tuple[str, str]:
+        if simple_result != "NA":
+            return simple_result, objs.TaskResult.OK.name
+        simple_result_ = "/".join(sorted(appeared_result))
+        if len(appeared_result) == 1:
+            simple_result_flag_ = list(appeared_result)[0]
+        else:
+            simple_result_flag_ = objs.TaskResult.PARTIAL.name
+        if completed:
+            simple_result_ += f" {total_score}%"
+        return simple_result_, simple_result_flag_
+
     def save_result(completed: bool):
         out_info.results = results
         out_info.group_results = {k: v.to_result() for k, v in groups.items() if v.target_cnt > 0}
@@ -218,16 +233,10 @@ def run_problem(pid: str, dat_id: int) -> None:
         with datas.SessionContext():
             dat = datas.get_by_id(datas.Submission, dat_id)
             dat.results = out_info
-            simple_result_ = simple_result
-            simple_result_flag = objs.TaskResult.OK.name
-            if simple_result_ == "NA":
-                simple_result_ = "/".join(sorted(appeared_result))
-                if len(appeared_result) == 1:
-                    simple_result_flag = list(appeared_result)[0]
-                else:
-                    simple_result_flag = objs.TaskResult.PARTIAL.name
-                if completed:
-                    simple_result_ += f" {total_score}%"
+            if completed and summary_result is not None:
+                simple_result_, simple_result_flag = summary_result
+            else:
+                simple_result_, simple_result_flag = default_simple_result(completed)
             dat.simple_result = simple_result_
             dat.simple_result_flag = simple_result_flag
             dat.completed = completed
@@ -334,7 +343,33 @@ def run_problem(pid: str, dat_id: int) -> None:
         scoring.record_testcase(groups[gp], ret[0], score)
         unsaved_count += 1
     total_score = scoring.finalize_groups(groups, top_score)
+    if problem_info.summary_source and not just_pretest:
+        default_flag = TaskResult[default_simple_result(True)[1]]
+        meta = scoring.summary_meta(pid, dat_id, info_data["username"], language, str(sent_source_other.sandbox),
+                                    top_score, default_flag, total_score, testcases, results, groups)
+        verdict, total_score, out_info.summary_msg = run_summary(env, p_path, problem_info, meta, default_flag)
+        summary_result = scoring.summary_simple_result(verdict, total_score)
     save_result(True)
+
+
+SUMMARY_TIMEOUT_SECONDS = 10
+
+
+def run_summary(env: executing.Environment, p_path: Path, problem_info: objs.ProblemInfo, meta: dict,
+                default_flag: TaskResult) -> tuple[TaskResult, float, str]:
+    """Run the problem's custom summary program on the judged results; raises scoring.SummaryError if it fails."""
+    summary_file = env.send_file(p_path / problem_info.summary.name, SandboxUser.judge.executable)
+    summary_cmd = executing.langs[problem_info.summary.lang].get_execmd(summary_file)
+    meta_path = env.path("summary_meta.json")
+    meta_path.full.write_text(json.dumps(meta))
+    env.readable(meta_path, user=SandboxUser.judge)
+    res = env.call(summary_cmd + [meta_path], user=SandboxUser.judge, timeout=SUMMARY_TIMEOUT_SECONDS)
+    if judge.is_tle(res):
+        raise scoring.SummaryError(f"summary program ran longer than {SUMMARY_TIMEOUT_SECONDS} s")
+    if res.return_code:
+        raise scoring.SummaryError(f"summary program exited with code {res.return_code}: "
+                                   f"{res.stderr[:scoring.SUMMARY_SHOWN_OUTPUT_CHARS]}")
+    return scoring.summary_verdict(res.stdout, problem_info.top_score, default_flag, meta["default_score"])
 
 
 def get_queue_position(dat: datas.Submission) -> int:

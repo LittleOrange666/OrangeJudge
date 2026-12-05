@@ -276,3 +276,61 @@ def test_init_groups_does_not_mutate_problem_groups():
     groups = {"g1": TestcaseGroup()}
     scoring.init_groups(groups, [], 100)
     assert list(groups) == ["g1"]
+
+
+# --- custom summary ----------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("stdout, expected", [
+    ('{}', (TaskResult.WA, 40.0, "")),  # everything defaults to the judge's result
+    ('{"score": 75, "message": "bonus"}', (TaskResult.WA, 75.0, "bonus")),
+    ('{"verdict": "OK"}', (TaskResult.PARTIAL, 40.0, "")),  # OK without the full score is PARTIAL
+    ('{"verdict": "OK", "score": 100}', (TaskResult.OK, 100.0, "")),
+    ('{"verdict": "PARTIAL", "score": 100.0}', (TaskResult.OK, 100.0, "")),
+    ('{"verdict": "TLE", "score": 0}', (TaskResult.TLE, 0.0, "")),
+    ('{"score": 250}', (TaskResult.WA, 100.0, "")),  # clamped to the top score
+    ('{"score": -3}', (TaskResult.WA, 0.0, "")),
+])
+def test_summary_verdict(stdout, expected):
+    assert scoring.summary_verdict(stdout, 100, TaskResult.WA, 40.0) == expected
+
+
+@pytest.mark.parametrize("stdout, error", [
+    ("score: 10", "not JSON"),
+    ("[1, 2]", "JSON object"),
+    ('{"score": "10"}', "finite number"),
+    ('{"score": true}', "finite number"),
+    ('{"score": NaN}', "finite number"),
+    ('{"verdict": "JE"}', "summary verdict must be one of"),
+    ('{"verdict": "ok"}', "summary verdict must be one of"),
+    ('{"message": 3}', "message must be a string"),
+])
+def test_summary_verdict_rejects_bad_output(stdout, error):
+    with pytest.raises(scoring.SummaryError, match=error):
+        scoring.summary_verdict(stdout, 100, TaskResult.OK, 100.0)
+
+
+def test_summary_message_is_truncated():
+    _, _, message = scoring.summary_verdict('{"message": "%s"}' % ("x" * 20000), 100, TaskResult.OK, 100.0)
+    assert len(message) == scoring.SUMMARY_MESSAGE_CHARS
+
+
+def test_summary_simple_result():
+    assert scoring.summary_simple_result(TaskResult.OK, 100.0) == ("AC", "OK")
+    assert scoring.summary_simple_result(TaskResult.PARTIAL, 37.5) == ("PARTIAL 37.5%", "PARTIAL")
+    assert scoring.summary_simple_result(TaskResult.WA, 0.0) == ("WA 0.0%", "WA")
+
+
+def test_summary_meta_describes_testcases_and_groups():
+    from modules.objs import TestcaseResult
+    groups = {"default": TestcaseGroup(), "sub": TestcaseGroup(score=60)}
+    cases = [("sub", OK, 100), ("sub", WA, 0)]
+    total, running, _ = judge(groups, cases)
+    testcases = [Testcase(in_file=f"{i}.in", out_file="", group=g, sample=i == 0) for i, (g, _, _) in enumerate(cases)]
+    results = [TestcaseResult(result=r, score=s, time=5, mem=7, info="m") for _, r, s in cases]
+    meta = scoring.summary_meta("p", 3, "alice", "C++17", "/sandbox/x/a.cpp", 100, TaskResult.WA, total,
+                                testcases, results, running)
+    assert meta["default_verdict"] == "WA" and meta["default_score"] == 0
+    assert meta["testcases"][0] == {"index": 1, "group": "sub", "verdict": "OK", "score": 100, "time": 5,
+                                    "memory": 7, "message": "m", "sample": True}
+    assert list(meta["groups"]) == ["sub"]  # groups without testcases are left out
+    assert meta["groups"]["sub"]["score"] == 60 and meta["groups"]["sub"]["verdict"] == "WA"

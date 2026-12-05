@@ -190,3 +190,15 @@ def test_upgrade_schema_is_idempotent(tmp_path):
     datas.upgrade_schema(engine)
     datas.upgrade_schema(engine)
     assert current_revision(engine) == head_revision()
+
+
+def test_upgrade_schema_on_create_all_database_with_password_hash(blank_engine):
+    """A create_all() database of the release with salted passwords lacks problem_sets: it is upgraded from there."""
+    from modules import datas
+    engine = blank_engine
+    apply_migrations_up_to(engine, datas.PASSWORD_HASH_REVISION)
+    with engine.begin() as conn:
+        assert not sa.inspect(conn).has_table("problem_sets")
+    datas.upgrade_schema(engine)
+    assert current_revision(engine) == head_revision()
+    assert schema_diff(engine) == []

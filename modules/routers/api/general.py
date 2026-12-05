@@ -231,6 +231,8 @@ class Submission(Resource):
                                          "mem": v.mem} for k, v in gpr.items()}
                 result["total_score"] = result_data.total_score
                 result["group_result"] = group_results
+                if result_data.summary_msg:
+                    result["summary_msg"] = result_data.summary_msg  # written by the problem's summary program
                 cc_mode = problem_info.codechecker_mode
                 see_cc = cc_mode == objs.CodecheckerMode.public or cc_mode == objs.CodecheckerMode.private and super_access
                 if see_cc and not result_data.CE:
