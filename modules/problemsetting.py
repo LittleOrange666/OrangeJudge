@@ -38,7 +38,6 @@ from pyzipper import AESZipFile
 from pyzipper.zipfile_aes import AESZipInfo
 from sqlalchemy.orm.attributes import flag_modified
 from werkzeug.datastructures import ImmutableMultiDict, MultiDict
-from werkzeug.utils import secure_filename
 
 from . import executing, tools, constants, createhtml, datas, objs, judge, server
 from .constants import tmp_path, preparing_problem_path, testlib, problem_path
@@ -262,8 +261,7 @@ def init() -> None:
 
 def create_problem(name: str, pid: str, user: datas.User) -> str:
     problem_count = datas.count(datas.Problem)
-    if len(name) == 0 or len(name) > 120:
-        server.custom_abort(400, "Problem name length invalid")
+    tools.check_name(name, "Problem")
     if pid:
         if constants.problem_id_reg.match(pid) is None:
             server.custom_abort(400, "Problem ID format invalid")
@@ -454,6 +452,9 @@ def creating_version(pid: str, description: str):
 @background_actions.bind
 def do_import_polygon(pid: str, filename: str):
     zip_file = AESZipFile(filename, "r")
+    size_error = tools.unzipped_size_error(zip_file)
+    if size_error:
+        log(size_error, False)
     filelist: list[AESZipInfo] = zip_file.filelist
     files: dict[str, AESZipInfo] = {o.filename: o for o in filelist if not o.is_dir()}
     if "problem.xml" not in files:
@@ -622,6 +623,7 @@ def action_not_found(*args):
 
 @actions.bind
 def save_general_info(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Response:
+    tools.check_name(form["title"], "Problem")
     dat.name = form["title"]
     dat.ac_info = form["ac_info"]
     ml = form["memorylimit"]
@@ -703,6 +705,7 @@ def upload_zip(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Respon
         filepath = tmpf.path
         file.save(filepath)
         zip_file = AESZipFile(filepath, "r")
+        tools.check_unzipped_size(zip_file)
         files: list[AESZipInfo] = zip_file.filelist
         filelist = [o for o in files if not o.is_dir()]
         mp = {}
@@ -719,8 +722,8 @@ def upload_zip(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Respon
         testcases = dat.path / "testcases"
         ps.sort(key=lambda x: x[0].filename)
         for o in ps:
-            f0 = secure_filename(o[0].filename)
-            f1 = secure_filename(o[1].filename)
+            f0 = tools.safe_filename(o[0].filename)
+            f1 = tools.safe_filename(o[1].filename)
             tools.write_binary(zip_file.read(o[0]), testcases / f0)
             tools.write_binary(zip_file.read(o[1]), testcases / f1)
             if (f0, f1) not in fps:
@@ -731,8 +734,8 @@ def upload_zip(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Respon
 
 @actions.bind
 def upload_testcase(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Response:
-    input_name = secure_filename(form["input_name"])
-    output_name = secure_filename(form["output_name"])
+    input_name = tools.safe_filename(form["input_name"])
+    output_name = tools.safe_filename(form["output_name"])
     if input_name == "" or output_name == "":
         server.custom_abort(400, "Invalid filename")
     input_path = dat.path / "testcases" / input_name
@@ -775,7 +778,7 @@ def remove_all_testcase(form: ImmutableMultiDict[str, str], dat: Problem) -> str
 def upload_public_file(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Response:
     get_files = request.files.getlist("files")
     for file in get_files:
-        fn = secure_filename(file.filename)
+        fn = tools.safe_filename(file.filename)
         if fn == "":
             server.custom_abort(400, "Invalid filename")
         if len(fn) > 100:
@@ -783,7 +786,7 @@ def upload_public_file(form: ImmutableMultiDict[str, str], dat: Problem) -> str 
         if (dat.path / "public_file" / fn).exists():
             server.custom_abort(409, f"File {fn} already exists")
     for file in get_files:
-        fn = secure_filename(file.filename)
+        fn = tools.safe_filename(file.filename)
         file.save(dat.path / "public_file" / fn)
     return "files"
 
@@ -791,7 +794,7 @@ def upload_public_file(form: ImmutableMultiDict[str, str], dat: Problem) -> str 
 @actions.bind
 def remove_public_file(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Response:
     filename = form["filename"]
-    filepath = dat.path / "public_file" / secure_filename(filename)
+    filepath = dat.path / "public_file" / tools.safe_filename(filename)
     if filepath.is_file():
         filepath.unlink()
     else:
@@ -803,7 +806,7 @@ def remove_public_file(form: ImmutableMultiDict[str, str], dat: Problem) -> str 
 def upload_file(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Response:
     get_files = request.files.getlist("files")
     for file in get_files:
-        fn = secure_filename(file.filename)
+        fn = tools.safe_filename(file.filename)
         if fn == "":
             server.custom_abort(400, "Invalid filename")
         if len(fn) > 100:
@@ -817,7 +820,7 @@ def upload_file(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Respo
 
 @actions.bind
 def create_file(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Response:
-    filename = secure_filename(form["filename"])
+    filename = tools.safe_filename(form["filename"])
     if len(filename) == 0 or len(filename) > 100:
         server.custom_abort(400, "Invalid filename")
     filepath = dat.path / "file" / filename
@@ -833,7 +836,7 @@ def create_file(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Respo
 
 @actions.bind
 def remove_file(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Response:
-    filename = secure_filename(form["filename"])
+    filename = tools.safe_filename(form["filename"])
     filepath = dat.path / "file" / filename
     target: objs.ProgramFile | None = None
     for o in dat.files:
@@ -853,7 +856,7 @@ def remove_file(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Respo
 @actions.bind
 def save_file_content(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Response:
     filename = form["filename"]
-    filename = secure_filename(filename)
+    filename = tools.safe_filename(filename)
     content = form["content"]
     if form["type"] not in executing.langs:
         server.custom_abort(400, "Invalid file type")
@@ -875,7 +878,7 @@ def choose_checker(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Re
     tp = form["checker_type"]
     if tp not in ("my", "default"):
         server.custom_abort(400, "Invalid checker type")
-    name = secure_filename(form[tp + "_checker"])
+    name = tools.safe_filename(form[tp + "_checker"])
     filepath = (Path("testlib/checkers") if tp == "default" else dat.path / "file") / name
     if not filepath.is_file():
         server.custom_abort(400, "Checker file not found")
@@ -886,7 +889,7 @@ def choose_checker(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Re
 @actions.bind
 def choose_interactor(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Response:
     tp = "my"
-    name = secure_filename(form[tp + "_interactor"])
+    name = tools.safe_filename(form[tp + "_interactor"])
     use = form.get("enable_interactor", "off") == "on"
     if form.get("interact_num"):
         set_interact_num(form["interact_num"], dat)
@@ -923,7 +926,7 @@ def choose_problem_type(form: ImmutableMultiDict[str, str], dat: Problem) -> str
 
 @actions.bind
 def choose_codechecker(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Response:
-    name = secure_filename(form["my_codechecker"])
+    name = tools.safe_filename(form["my_codechecker"])
     mode = form["codechecker_mode"]
     if not any(o.name == name for o in dat.files):
         mode = "disabled"
@@ -939,7 +942,7 @@ def choose_codechecker(form: ImmutableMultiDict[str, str], dat: Problem) -> str 
 def choose_runner(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Response:
     use = form.get("enable_runner", "off") == "on"
     for k in executing.langs.keys():
-        name = secure_filename(form["my_runner_" + k])
+        name = tools.safe_filename(form["my_runner_" + k])
         if not any(o.name == name for o in dat.files):
             if k in dat.runner_source:
                 del dat.runner_source[k]
@@ -952,7 +955,7 @@ def choose_runner(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Res
 @actions.bind
 def choose_sample(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Response:
     for k in executing.langs.keys():
-        name = secure_filename(form["my_sample_" + k])
+        name = tools.safe_filename(form["my_sample_" + k])
         if not any(o.name == name for o in dat.files):
             if k in dat.default_code:
                 del dat.default_code[k]
@@ -1022,7 +1025,7 @@ def do_generate(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Respo
 
 @actions.bind
 def create_group(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Response:
-    name = secure_filename(form["name"].strip())
+    name = tools.safe_filename(form["name"].strip())
     if name in dat.groups:
         server.custom_abort(409, "Group already exists")
     dat.groups[name] = objs.TestcaseGroup()
@@ -1031,7 +1034,7 @@ def create_group(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Resp
 
 @actions.bind
 def remove_group(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Response:
-    name = secure_filename(form["name"])
+    name = tools.safe_filename(form["name"])
     if name not in dat.groups:
         server.custom_abort(404, "Group not found")
     if name == "default":
@@ -1180,6 +1183,7 @@ def import_problem(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Re
         dirs = ("file", "public_file", "testcases")
         files = ("statement.html", "statement.md")
         with AESZipFile(tmp.path, "r") as zf:
+            tools.check_unzipped_size(zf)
             for file in zf.filelist:
                 file: AESZipInfo
                 if file.filename == "info.json":
@@ -1224,7 +1228,7 @@ def export_problem(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Re
 
 
 def action(form: ImmutableMultiDict[str, str]) -> Response:
-    pid = secure_filename(form["pid"])
+    pid = tools.safe_filename(form["pid"])
     func = actions.get(form["action"])
     important = hasattr(func, "important") and getattr(func, "important")
     with datas.SessionContext():
@@ -1244,7 +1248,7 @@ def preview(args: MultiDict[str, str], pdat: datas.Problem) -> Response:
         server.custom_abort(400, "Missing name or type parameter")
 
     def filename():
-        return secure_filename(args["name"])
+        return tools.safe_filename(args["name"])
 
     match args["type"]:
         case "statement":

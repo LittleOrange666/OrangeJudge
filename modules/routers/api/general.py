@@ -476,6 +476,7 @@ class Login(Resource):
     @ns.doc("perform_login")
     @ns.expect(login_user_input)
     @marshal_with(ns, login_status_output)
+    @server.login_limit
     def post(self):
         """Perform login using API key or username/password."""
         args = login_user_input.parse_args()

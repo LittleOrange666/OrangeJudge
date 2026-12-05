@@ -39,8 +39,7 @@ actions = tools.Switcher()
 
 
 def create_contest(name: str, user: datas.User) -> str:
-    if len(name) > 120:
-        server.custom_abort(400, "Contest name too long")
+    tools.check_name(name, "Contest")
     ccnt = datas.count(datas.Contest)
     cidx = ccnt + 1
     while datas.count(datas.Contest, cid=str(cidx)) > 0:
@@ -171,8 +170,7 @@ def remove_participant(form: ImmutableMultiDict[str, str], cdat: datas.Contest, 
 @actions.bind
 def change_settings(form: ImmutableMultiDict[str, str], cdat: datas.Contest, dat: objs.ContestData) -> str:
     contest_title = form["contest_title"]
-    if len(contest_title) < 1 or len(contest_title) > 120:
-        server.custom_abort(400, "Contest title length must be between 1 and 120 characters")
+    tools.check_name(contest_title, "Contest")
     start_time = 0
     try:
         start_time = tools.to_datetime(form["start_time"], second=0, microsecond=0).timestamp()

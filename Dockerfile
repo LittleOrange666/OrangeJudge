@@ -12,5 +12,6 @@ COPY main.py /app/
 COPY templates /app/templates
 COPY static /app/static
 COPY modules /app/modules
+COPY migrations /app/migrations
 
 CMD ["python3", "main.py"]

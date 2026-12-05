@@ -99,6 +99,9 @@ class ServerConfig(metaclass=DataMeta):
         timeout (int): The WSGI timeout duration.
         limits (list[str]): The list of request rate limits.
         file_limit (str): The rate limit for file downloads.
+        login_limit (str): The rate limit for password logins, per IP.
+        max_request_size (int): The largest request body accepted, in MB.
+        max_unzipped_size (int): The largest total uncompressed size of an uploaded zip, in MB.
     """
     port: int = ConfigProperty("此伺服器的連接埠", int, 8080)
     workers: int = ConfigProperty("WSGI並行數量", int, 4)
@@ -106,6 +109,9 @@ class ServerConfig(metaclass=DataMeta):
     limits: list[str] = ConfigProperty("請求頻率限制列表", list, ("30 per 30 second", "3 per 1 second"), "limits")
     file_limit: str = ConfigProperty("檔案下載頻率限制", str, "30 per 5 second", "limit")
     admin_fast: bool = ConfigProperty("管理員可無視請求頻率限制", bool, False)
+    login_limit: str = ConfigProperty("登入頻率限制", str, "10 per minute", "limit")
+    max_request_size: int = ConfigProperty("單次請求大小上限(MB，重啟後生效)", int, 512)
+    max_unzipped_size: int = ConfigProperty("上傳zip解壓後大小上限(MB)", int, 2048)
     server_name: str = ConfigProperty("伺服器名稱", str, "OrangeJudge")
 
 

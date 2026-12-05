@@ -1,4 +1,5 @@
 """datas.SessionContext semantics and the migrations matching the models."""
+import os
 from pathlib import Path
 
 import pytest
@@ -95,3 +96,97 @@ def test_migrations_form_a_single_chain():
     from alembic.script import ScriptDirectory
     script = ScriptDirectory(str(Path(__file__).resolve().parent.parent / "migrations"))
     assert len(script.get_heads()) == 1
+
+
+# ---------- upgrade_schema() at startup ----------
+
+def schema_diff(engine):
+    from alembic.autogenerate import compare_metadata
+    from alembic.runtime.migration import MigrationContext
+    from modules import datas
+    with engine.connect() as conn:
+        return compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), datas.db.metadata)
+
+
+def current_revision(engine):
+    from alembic.runtime.migration import MigrationContext
+    with engine.connect() as conn:
+        return MigrationContext.configure(conn).get_current_revision()
+
+
+def head_revision():
+    from alembic.script import ScriptDirectory
+    from modules import datas
+    return ScriptDirectory(str(datas.MIGRATIONS_DIR)).get_current_head()
+
+
+def apply_migrations_up_to(engine, target):
+    """Build the schema of an older release the way create_all() did: no alembic_version table."""
+    from alembic.operations import Operations
+    from alembic.runtime.migration import MigrationContext
+    from alembic.script import ScriptDirectory
+    from modules import datas
+    script = ScriptDirectory(str(datas.MIGRATIONS_DIR))
+    with engine.begin() as conn:
+        with Operations.context(MigrationContext.configure(conn)):
+            for rev in reversed(list(script.iterate_revisions(target, "base"))):
+                rev.module.upgrade()
+
+
+def test_upgrade_schema_on_empty_database(tmp_path):
+    from modules import datas
+    engine = sa.create_engine(f"sqlite:///{tmp_path / 'empty.sqlite'}")
+    datas.upgrade_schema(engine)
+    assert current_revision(engine) == head_revision()
+    assert schema_diff(engine) == []
+
+
+@pytest.fixture(params=["sqlite", "mysql"])
+def blank_engine(request, tmp_path):
+    """An empty database; "mysql" runs only with ORANGEJUDGE_TEST_MYSQL_URL (a throwaway database, wiped)."""
+    if request.param == "sqlite":
+        yield sa.create_engine(f"sqlite:///{tmp_path / 'blank.sqlite'}")
+        return
+    url = os.environ.get("ORANGEJUDGE_TEST_MYSQL_URL")
+    if not url:
+        pytest.skip("ORANGEJUDGE_TEST_MYSQL_URL not set")
+    engine = sa.create_engine(url)
+    with engine.begin() as conn:
+        conn.execute(sa.text("SET FOREIGN_KEY_CHECKS=0"))
+        for table in sa.inspect(conn).get_table_names():
+            conn.execute(sa.text(f"DROP TABLE `{table}`"))
+    yield engine
+    engine.dispose()
+
+
+def test_upgrade_schema_on_legacy_create_all_database(blank_engine):
+    from modules import datas
+    engine = blank_engine
+    apply_migrations_up_to(engine, datas.LEGACY_BASELINE_REVISION)
+    with engine.begin() as conn:
+        conn.execute(sa.text("INSERT INTO users (username, display_name, password_sha256_hex) "
+                             "VALUES ('old', 'Old', 'abc')"))
+        assert not sa.inspect(conn).has_table("alembic_version")
+    datas.upgrade_schema(engine)
+    assert current_revision(engine) == head_revision()
+    assert schema_diff(engine) == []
+    with engine.connect() as conn:
+        assert conn.execute(sa.text("SELECT username, password_sha256_hex, password_hash FROM users")).all() == \
+               [("old", "abc", None)]
+
+
+def test_upgrade_schema_stamps_database_already_at_newest_models(tmp_path):
+    from modules import datas
+    engine = sa.create_engine(f"sqlite:///{tmp_path / 'fresh.sqlite'}")
+    datas.db.metadata.create_all(engine)
+    datas.upgrade_schema(engine)
+    assert current_revision(engine) == head_revision()
+    assert schema_diff(engine) == []
+
+
+def test_upgrade_schema_is_idempotent(tmp_path):
+    from modules import datas
+    engine = sa.create_engine(f"sqlite:///{tmp_path / 'twice.sqlite'}")
+    datas.upgrade_schema(engine)
+    datas.upgrade_schema(engine)
+    assert current_revision(engine) == head_revision()

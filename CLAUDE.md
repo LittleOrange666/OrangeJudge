@@ -26,7 +26,7 @@ MYSQL_DB=orangejudge MYSQL_USER=orangejudgeuser MYSQL_PASSWORD=orangejudgepasswo
 - `docker-compose-nobackend.yml` 把本機 `./sandbox` 掛進 judge_server，後端也用 `./sandbox`，路徑才對得上。
 - 開發時可在 `data/config.yaml` 設 `debug.single_secret: true`（重啟不用重新登入）。
 - 前端：`.claude/launch.json` 的 `frontend-dev`（`npm run serve`，port 8090）；其 devServer 把 `/api` 代理到 `localhost:8781`，所以後端要把 `data/config.yaml` 的 `server.port` 設成 8781。
-- DB migration（Flask-Migrate，檔案在 `migrations/versions/`）：`export FLASK_APP=main:app; flask db migrate -m "..."; flask db upgrade`。
+- DB migration（Flask-Migrate，檔案在 `migrations/versions/`）：`export FLASK_APP=main:app; flask db migrate -m "..."; flask db upgrade`。正式部署啟動時 `datas.upgrade_schema()` 會自動升級（沒有 `alembic_version` 的舊 DB 先 stamp 成 `LEGACY_BASELINE_REVISION`），所以 migration 要能在 SQLite 與 MariaDB 上執行；設定 `ORANGEJUDGE_TEST_MYSQL_URL` 時，`tests/test_datas.py` 的升級測試也會在 MariaDB 上跑。
 - 單元測試（pytest，只能在 Linux／WSL 跑）：`tools/run_tests.sh`，參數會轉給 pytest，例如 `tools/run_tests.sh tests/test_scoring.py -k dependency`。在 Windows 上用 `wsl.exe -d Ubuntu -- bash /mnt/c/.../OrangeJudge/tools/run_tests.sh`。venv 預設在 WSL 的 `~/.venvs/orangejudge`（缺套件時自動安裝 `tools/requirements-dev.txt`），不要放進 OneDrive 上的 repo。沒有 linter。
 - `tests/conftest.py` 在 session 開始時切到暫存工作目錄（modules 在 import 時就會讀寫 `data/`、`langs/`、`testlib/`），把 Redis 換成 fakeredis、把 SMTP（`login.py` import 時就會連線）換成 stub，所以不需要 Redis、judge_server 或網路。API 測試用 `app`、`users`（root／admin／maker／maker2／user，各有 API key）、`api`（帶 `api-key` header 的 test client）這幾個 fixture，共用一個 SQLite DB，名稱要用 `unique` fixture 避免衝突。rate limiter 在測試中是關閉的。
 - 比賽時間相關的測試用 `test_contest_access.py` 的 `clock` fixture 凍結 `datas.datetime.now()`。
@@ -70,4 +70,4 @@ MYSQL_DB=orangejudge MYSQL_USER=orangejudgeuser MYSQL_PASSWORD=orangejudgepasswo
 
 ## 已知問題
 
-`dev_note.md` 與 wiki Development-Guide 末段列出已知問題（題敘 XSS 過濾不完整、缺 DoS 防護與輸入長度限制、密碼未加鹽 SHA-256 等），改到相關區域時留意。
+`dev_note.md` 與 wiki Development-Guide 末段列出已知問題（缺 DoS 防護與輸入長度限制等），改到相關區域時留意。

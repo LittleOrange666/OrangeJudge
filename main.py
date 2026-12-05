@@ -64,6 +64,7 @@ def main():
         if not server.check_port(redis_host, 6379):
             subprocess.Popen("redis-server")
         with app.app_context():  # following need sqlalchemy
+            datas.upgrade_schema()
             datas.init()
             login.init()
             tasks.init()

@@ -133,8 +133,8 @@ class Signup(Resource):
             server.custom_abort(409, "User ID is already taken.")
         if datas.count(datas.User, email=email) > 0:
             server.custom_abort(409, "Email is already in use.")
-        if len(password) < 6:
-            server.custom_abort(400, "Password must be at least 6 characters long.")
+        login.check_new_password(password)
+        login.check_profile(email=email)
         if password != password_again:
             server.custom_abort(400, "Passwords do not match.")
         if need_verify and not use_code(email, verify):
@@ -201,8 +201,7 @@ class SettingsProfile(Resource):
         args = profile_update_input.parse_args()
         user = get_api_user(args)
         display_name = args["display_name"]
-        if len(display_name) > 120 or len(display_name) < 1:
-            server.custom_abort(400, "Display name must be between 1 and 120 characters.")
+        login.check_profile(display_name=display_name)
         with login.SafeModify(user) as data:
             data.display_name = display_name
         return api_response({"message": "Profile updated."})
@@ -220,13 +219,12 @@ class SettingsPassword(Resource):
         new_password = args["new_password"]
         data: datas.User = user.data
 
-        if login.try_hash(old_password) != data.password_sha256_hex:
+        if not login.check_password(data, old_password):
             server.custom_abort(403, "Incorrect old password.")
-        if len(new_password) < 6:
-            server.custom_abort(400, "New password must be at least 6 characters long.")
+        login.check_new_password(new_password)
 
         with login.SafeModify(user) as _data:
-            _data.password_sha256_hex = login.try_hash(new_password)
+            login.set_password(_data, new_password)
         return api_response({"message": "Password changed."})
 
 
@@ -266,8 +264,9 @@ class ForgetPassword(Resource):
             server.custom_abort(404, "User with this email not found.")
         if not use_code(email, verify):
             server.custom_abort(403, "Invalid verification code.")
+        login.check_new_password(password)
         with login.SafeModify(user) as data:
-            data.password_sha256_hex = login.try_hash(password)
+            login.set_password(data, password)
         return api_response({"message": "Password has been reset."})
 
 

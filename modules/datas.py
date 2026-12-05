@@ -30,6 +30,7 @@ from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
 from flask_sqlalchemy.query import Query
 from flask_sqlalchemy.session import Session
+import sqlalchemy as sa
 from sqlalchemy.exc import PendingRollbackError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm.attributes import flag_modified
@@ -82,7 +83,8 @@ class User(db.Model):
         username (str): The unique username of the user.
         display_name (str): The display name of the user.
         email (str): The unique email address of the user.
-        password_sha256_hex (str): The SHA-256 hash of the user's password.
+        password_sha256_hex (str): Legacy unsalted SHA-256 of the password; emptied once password_hash is set.
+        password_hash (str): Salted password hash (werkzeug format); None for accounts not upgraded yet.
         permissions (str): A semicolon-separated list of permissions for the user.
         owner_id (int): The ID of the owner, if applicable.
         submissions (relationship): The submissions made by the user.
@@ -97,6 +99,7 @@ class User(db.Model):
     display_name = db.Column(db.String(120), nullable=False)
     email = db.Column(db.String(120), unique=True)
     password_sha256_hex = db.Column(db.String(64), nullable=False)
+    password_hash = db.Column(db.String(255), nullable=True)
     permissions = db.Column(db.String(100), default="")
     owner_id = db.Column(db.Integer, nullable=True)
     submissions = db.relationship('Submission', backref='user', lazy='dynamic')
@@ -491,6 +494,42 @@ class Announcement(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     public = db.Column(db.Boolean, default=True, nullable=False)
     question = db.Column(db.Boolean, default=False, nullable=False)
+
+
+MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
+# Databases made by create_all() before migrations ran at startup have no alembic_version table;
+# they are taken to be at this revision, the last one before migrations were applied automatically.
+LEGACY_BASELINE_REVISION = "168211d17a55"
+
+
+def upgrade_schema(engine: sa.engine.Engine | None = None) -> None:
+    """
+    Bring the database schema up to the latest migration; run once at startup, before init().
+
+    An empty database gets every migration. A database without an alembic_version table (made by create_all())
+    is first stamped at LEGACY_BASELINE_REVISION, or at the head when it already has the newest columns.
+    """
+    from alembic.operations import Operations
+    from alembic.runtime.migration import MigrationContext
+    from alembic.script import ScriptDirectory
+
+    script = ScriptDirectory(str(MIGRATIONS_DIR))
+    head = script.get_current_head()
+    with (engine or db.engine).begin() as conn:
+        ctx = MigrationContext.configure(conn)
+        current = ctx.get_current_revision()
+        inspector = sa.inspect(conn)
+        if current is None and inspector.has_table("users"):
+            columns = {col["name"] for col in inspector.get_columns("users")}
+            current = head if "password_hash" in columns else LEGACY_BASELINE_REVISION
+            ctx.stamp(script, current)
+        if current == head:
+            return
+        pending = reversed(list(script.iterate_revisions(head, current or "base")))
+        with Operations.context(ctx):
+            for rev in pending:
+                rev.module.upgrade()
+                ctx.stamp(script, rev.revision)
 
 
 def init():

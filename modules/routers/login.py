@@ -51,6 +51,7 @@ def bad_url(url):
 
 
 @app.route('/login', methods=['GET', 'POST'])
+@server.login_limit
 def do_login():
     if request.method == 'GET':
         link = request.referrer
@@ -100,8 +101,10 @@ def signup():
         return "ID已被使用", 400
     if datas.count(datas.User, email=email) > 0:
         return "email已被使用", 400
-    if len(password) < 6:
-        return "密碼應至少6個字元", 400
+    if login.password_error(password):
+        return f"密碼長度應介於{constants.password_min_length}到{constants.password_max_length}個字元之間", 400
+    if login.profile_error(email=email):
+        return "email過長", 400
     if password != password_again:
         return "重複密碼不一致", 400
     if need_verify and not use_code(email, verify):
@@ -180,11 +183,12 @@ def settings():
         elif request.form["action"] == "change_password":
             old_password = request.form.get("old_password", "")
             new_password = request.form.get("new_password", "")
-            if login.try_hash(old_password) != data.password_sha256_hex:
+            if not login.check_password(data, old_password):
                 server.custom_abort(403, "舊密碼錯誤")
-            if len(new_password) < 6:
-                server.custom_abort(400, "密碼應至少6個字元")
-            data.password_sha256_hex = login.try_hash(new_password)
+            if login.password_error(new_password):
+                server.custom_abort(400, f"密碼長度應介於{constants.password_min_length}到"
+                                         f"{constants.password_max_length}個字元之間")
+            login.set_password(data, new_password)
     return "", 200
 
 
@@ -213,6 +217,8 @@ def forget_password():
         server.custom_abort(404, "使用者不存在")
     if not use_code(email, verify):
         server.custom_abort(403, "驗證碼錯誤")
-    with login.SafeModify(current_user) as data:
-        data.password_sha256_hex = login.try_hash(password)
+    if login.password_error(password):
+        server.custom_abort(400, f"密碼長度應介於{constants.password_min_length}到{constants.password_max_length}個字元之間")
+    with login.SafeModify(user) as data:
+        login.set_password(data, password)
     return "", 200

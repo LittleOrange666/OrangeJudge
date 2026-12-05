@@ -54,6 +54,7 @@ app.config['SESSION_PERMANENT'] = True
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=12)
 app.config['WTF_CSRF_TIME_LIMIT'] = 43200
 app.config['WTF_CSRF_ENABLED'] = not config.debug.disable_csrf
+app.config['MAX_CONTENT_LENGTH'] = config.server.max_request_size * 1024 * 1024
 Session(app)
 csrf = CSRFProtect(app)
 limiter = Limiter(
@@ -65,6 +66,9 @@ limiter = Limiter(
     strategy="fixed-window",
     key_prefix="limiter:"
 )
+# shared by the password login routes (page and API), on top of the default limits
+login_limit = limiter.shared_limit(lambda: config.server.login_limit, scope="login", methods=["POST"],
+                                   override_defaults=False)
 if config.server.admin_fast:
     @limiter.request_filter
     def admin_fast():

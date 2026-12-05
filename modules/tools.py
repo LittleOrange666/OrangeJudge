@@ -335,6 +335,34 @@ class TempFile(File):
             self.path.unlink()
 
 
+def check_name(name: str, what: str) -> None:
+    """Abort with 400 unless `name` (a problem or contest name) has 1 to constants.name_max_length characters."""
+    if not 1 <= len(name) <= constants.name_max_length:
+        server.custom_abort(400, f"{what} name must be between 1 and {constants.name_max_length} characters")
+
+
+def safe_filename(name: str) -> str:
+    """secure_filename() that rejects names longer than constants.filename_max_length with 400."""
+    from werkzeug.utils import secure_filename
+    if len(name) > constants.filename_max_length:
+        server.custom_abort(400, f"File name must be at most {constants.filename_max_length} characters")
+    return secure_filename(name)
+
+
+def unzipped_size_error(zf) -> str | None:
+    """Why the open zip file `zf` is too large once extracted (config server.max_unzipped_size), or None."""
+    limit_mb = server.config.server.max_unzipped_size
+    if sum(info.file_size for info in zf.infolist()) > limit_mb * 1024 * 1024:
+        return f"Uncompressed zip content exceeds {limit_mb} MB"
+    return None
+
+
+def check_unzipped_size(zf) -> None:
+    error = unzipped_size_error(zf)
+    if error:
+        server.custom_abort(400, error)
+
+
 def random_string() -> str:
     return uuid.uuid4().hex
 
@@ -409,8 +437,7 @@ def pagination(sql_obj, rev: bool = True, page: int | str | None = None, page_si
         got_data = list(reversed(sql_obj.slice(max(0, cnt - page_size * page),
                                                cnt - page_size * (page - 1)).all()))
     else:
-        got_data = sql_obj.slice(constants.page_size * (page - 1),
-                                 min(cnt, constants.page_size * page)).all()
+        got_data = sql_obj.slice(page_size * (page - 1), min(cnt, page_size * page)).all()
     displays = [1, page_cnt]
     displays.extend(range(max(2, page - 2), min(page_cnt, page + 2) + 1))
     return got_data, page_cnt, page, sorted(set(displays))

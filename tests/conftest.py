@@ -102,7 +102,8 @@ def _create_user(username: str, permissions: str) -> ApiUser:
         user = datas.first(datas.User, username=username)
         if user is None:
             user = datas.User(username=username, display_name=username, email=f"{username}@example.test",
-                              password_sha256_hex=login.try_hash("password"), permissions=permissions)
+                              password_sha256_hex="", permissions=permissions)
+            login.set_password(user, "password")
         user.api_key = login.try_hash(key)
         datas.add(user)
     return ApiUser(username, key)

@@ -42,18 +42,17 @@ def _placeholder_email(username: str) -> str:
 
 def update_user():
     password = request.form.get("password", "")
-    if password and len(password) < 6:
-        server.custom_abort(400, "Password must be at least 6 characters long")
+    if password:
+        login.check_new_password(password)
     display_name = request.form["display_name"]
-    if len(display_name) < 1 or len(display_name) > 120:
-        server.custom_abort(400, "Display name length invalid")
+    login.check_profile(display_name=display_name)
     with datas.SessionContext():
         user: datas.User = datas.first(datas.User, username=request.form["username"])
         if user is None:
             server.custom_abort(404, "User not found")
         user.display_name = display_name
         if password:
-            user.password_sha256_hex = login.try_hash(password)
+            login.set_password(user, password)
         perms = [perm for perm in user.permission_list() if perm]
         new_perms = request.form["permissions"].split(";")
         for perm_name in ("admin", "make_problems"):
@@ -164,6 +163,8 @@ def create_users() -> int:
         if not display_name:
             display_name = username
         if not username or not password:
+            continue
+        if login.password_error(password) or login.profile_error(email, display_name):
             continue
         if constants.user_id_reg.match(username) is None:
             continue
