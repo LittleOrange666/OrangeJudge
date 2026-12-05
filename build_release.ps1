@@ -20,15 +20,21 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host "Pushing version $version" -ForegroundColor Cyan
 docker push "${imageName}:$version"
 
-Write-Host "Building latest" -ForegroundColor Cyan
-docker build . -t "${imageName}:latest"
-
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "Docker build for latest failed!" -ForegroundColor Red
+    Write-Host "Docker push for version $version failed!" -ForegroundColor Red
     exit $LASTEXITCODE
 }
 
+# latest is the same image as the version just pushed (no second build)
+Write-Host "Tagging $version as latest" -ForegroundColor Cyan
+docker tag "${imageName}:$version" "${imageName}:latest"
+
 Write-Host "Pushing latest" -ForegroundColor Cyan
 docker push "${imageName}:latest"
+
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Docker push for latest failed!" -ForegroundColor Red
+    exit $LASTEXITCODE
+}
 
 Write-Host "Successfully built and pushed version $version and latest." -ForegroundColor Green
