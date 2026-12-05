@@ -113,16 +113,12 @@ def test_codechecker_rejects(codechecker_problem, judge_code):
     assert res.codechecker_msg == "loops are not allowed"
 
 
-def test_codechecker_partial_scales_scores(codechecker_problem, judge_code):
+def test_codechecker_partial(codechecker_problem, judge_code):
     res = judge_code(codechecker_problem, AC_CPP)
+    assert res.results == ["PARTIAL", "PARTIAL", "PARTIAL"]
     assert res.scores == [50, 50, 50]
     assert res.total_score == 50
-
-
-@pytest.mark.xfail(strict=True, reason="a partial codechecker score keeps every testcase OK, so the submission is AC")
-def test_codechecker_partial_is_not_accepted(codechecker_problem, judge_code):
-    res = judge_code(codechecker_problem, AC_CPP)
-    assert (res.flag, res.simple) != ("OK", "AC")
+    assert (res.flag, res.simple) == ("PARTIAL", "PARTIAL 50.0%")
 
 
 # --- runner (grader) and library files ----------------------------------------------------------------------------

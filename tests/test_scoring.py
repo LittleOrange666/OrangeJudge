@@ -57,7 +57,8 @@ def test_codechecker_verdict(code, stderr, expected):
 
 @pytest.mark.parametrize("cc_name, cc_score, ret, score, expected", [
     (TaskResult.OK, 100, (TaskResult.OK, ""), 100, ((TaskResult.OK, ""), 100)),
-    (TaskResult.POINTS, 50, (TaskResult.OK, ""), 100, ((TaskResult.OK, ""), 50)),
+    (TaskResult.POINTS, 50, (TaskResult.OK, ""), 100, ((TaskResult.PARTIAL, " (Codechecker PARTIAL)"), 50)),
+    (TaskResult.OK, 40, (TaskResult.OK, "ok"), 100, ((TaskResult.PARTIAL, "ok (Codechecker PARTIAL)"), 40)),
     (TaskResult.POINTS, 50, (TaskResult.PARTIAL, ""), 40, ((TaskResult.PARTIAL, ""), 20)),
     (TaskResult.WA, 0, (TaskResult.OK, "ok"), 100, ((TaskResult.WA, "ok (Codechecker WA)"), 0)),
     (TaskResult.WA, 0, (TaskResult.TLE, "slow"), 0, ((TaskResult.TLE, "slow"), 0)),
@@ -87,6 +88,31 @@ def make_result(result="AC", exit_code=0, signal=0, error=""):
 ])
 def test_run_verdict(kwargs, expected):
     assert scoring.run_verdict(make_result(**kwargs)) == expected
+
+
+# ---------- interactive ----------
+
+AC = {}
+INT_WA = {"exit_code": 1}
+
+
+@pytest.mark.parametrize("user, interactor, expected", [
+    (AC, AC, None),
+    ({"result": "TLE"}, INT_WA, TaskResult.TLE),  # killed program: the interactor then fails on EOF
+    ({"result": "MLE"}, INT_WA, TaskResult.MLE),
+    ({"result": "RE", "signal": 31}, INT_WA, TaskResult.RF),
+    ({"result": "RE", "signal": 25}, INT_WA, TaskResult.OLE),
+    ({"result": "RE", "signal": 13}, INT_WA, TaskResult.WA),  # broken pipe: the interactor quit first
+    ({"result": "RE", "exit_code": 3}, INT_WA, TaskResult.WA),
+    (AC, {"result": "TLE", "signal": 9}, TaskResult.TLE),  # the program stopped talking
+    ({"result": "TLE"}, {"result": "JE", "error": "boom"}, TaskResult.JE),
+    (AC, {"result": "RE", "signal": 13}, TaskResult.WA),
+    (AC, {"result": "RE", "signal": 11}, TaskResult.JE),
+    ({"result": "RE", "exit_code": 3}, AC, None),  # left to run_verdict: RE
+])
+def test_interactive_verdict(user, interactor, expected):
+    decided = scoring.interactive_verdict(make_result(**user), make_result(**interactor), lambda: "interactor says")
+    assert (decided and decided[0]) == expected
 
 
 # ---------- groups ----------

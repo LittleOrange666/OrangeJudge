@@ -299,17 +299,9 @@ def run_problem(pid: str, dat_id: int) -> None:
                                               seccomp_rule=lang.seccomp_rule, interact_err_file=interr,
                                               memory_limit_check_only=lang.memory_limit_check_only)
                 res = all_res.result
-                int_res = all_res.interact_result
-                if int_res.result == "JE":
-                    ret = (TaskResult.JE, "Interactor: " + int_res.error)
-                elif int_res.exit_code != 0:
-                    # the interactor's verdict wins: the user programs usually only fail (EOF / broken pipe)
-                    # because the interactor has already quit
-                    ret = (TaskResult.WA, interr.full.read_text())
-                elif int_res.result == "RE" and int_res.signal == 13:
-                    ret = (TaskResult.WA, "Interactor: broken pipe (the program exited too early)")
-                elif int_res.result == "RE":
-                    ret = (TaskResult.JE, f"Interactor crashed (signal {int_res.signal})\n" + interr.full.read_text())
+                decided = scoring.interactive_verdict(res, all_res.interact_result, interr.full.read_text)
+                if decided is not None:
+                    ret = decided
                 if interact_num > 1 and res.result == "AC" and res.cpu_time - lang.base_time * interact_num > tl:
                     # CMS: with N > 1 the time limit applies to the total CPU time of all user processes
                     res.result = "TLE"

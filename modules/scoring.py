@@ -20,6 +20,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 # Pure scoring helpers used by tasks.run_problem.
 # Nothing here touches the sandbox, the database or Flask, so the verdict and scoring rules can be unit tested.
 
+from typing import Callable
+
 from . import constants, objs
 from .objs import TaskResult, TestcaseRule
 
@@ -98,13 +100,48 @@ def run_verdict(res: objs.Result) -> tuple[TaskResult, str] | None:
     return None
 
 
+# verdicts of the contestant's program that the interactor's verdict must not hide: when the program is stopped
+# for using too many resources, the interactor usually fails only because its pipe was closed
+RESOURCE_VERDICTS = frozenset({TaskResult.TLE, TaskResult.MLE, TaskResult.OLE, TaskResult.RF})
+
+
+def interactive_verdict(res: objs.Result, int_res: objs.Result,
+                        interactor_stderr: Callable[[], str]) -> tuple[TaskResult, str] | None:
+    """
+    Decide the verdict of an interactive run from the results of the program and of the interactor.
+
+    Returns None when neither decided it, so the program's own result and then the checker decide.
+    """
+    if int_res.result == "JE":
+        return TaskResult.JE, "Interactor: " + int_res.error
+    failed = run_verdict(res)
+    if failed is not None and failed[0] in RESOURCE_VERDICTS:
+        return failed
+    if int_res.result == "TLE":
+        # the interactor waits for the program, so it runs out of time when the program stops talking
+        return TaskResult.TLE, "Interactor timed out waiting for the program"
+    if int_res.exit_code != 0:
+        # the interactor's verdict wins over the program's other failures: the program usually only fails
+        # (EOF / broken pipe) because the interactor has already quit
+        return TaskResult.WA, interactor_stderr()
+    if int_res.result == "RE" and int_res.signal == 13:
+        return TaskResult.WA, "Interactor: broken pipe (the program exited too early)"
+    if int_res.result == "RE":
+        return TaskResult.JE, f"Interactor crashed (signal {int_res.signal})\n" + interactor_stderr()
+    return None
+
+
 def apply_codechecker(ret: tuple[TaskResult, str], score: float, codechecker_name: TaskResult,
                       codechecker_score: float, top_score: float) -> tuple[tuple[TaskResult, str], float]:
-    """Scale a testcase score by the codechecker score, and fail an OK testcase when the codechecker gave 0."""
+    """
+    Scale a testcase score by the codechecker score. An OK testcase fails when the codechecker gave 0, and is
+    PARTIAL when it gave part of the score.
+    """
     if codechecker_score < top_score:
         score = score * codechecker_score / top_score
-        if codechecker_score == 0 and ret[0] is TaskResult.OK:
-            ret = (codechecker_name, ret[1] + f" (Codechecker {codechecker_name.name})")
+        if ret[0] is TaskResult.OK:
+            name = codechecker_name if codechecker_score == 0 else TaskResult.PARTIAL
+            ret = (name, ret[1] + f" (Codechecker {name.name})")
     return ret, score
 
 

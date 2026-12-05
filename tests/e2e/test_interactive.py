@@ -63,12 +63,11 @@ def guesses(body: str) -> str:
     ("interactor crashes", guesses('printf("-1\\n"); fflush(stdout); char c[3]; scanf("%2s", c);'),
      ["JE", "SKIP", "SKIP"], "Interactor crashed"),
     ("runtime error after the game", BINARY_SEARCH.replace("%RET%", "3"), ["RE", "SKIP", "SKIP"], ""),
-    pytest.param("busy loop", guesses("volatile unsigned x = 0; while (true) x++;"), ["TLE", "SKIP", "SKIP"], "",
-                 marks=pytest.mark.xfail(strict=True, reason="the interactor fails on EOF after the program is "
-                                                             "killed, and its WA overrides the TLE")),
-    # same cause as the busy loop, but racy: TLE when the interactor is stopped first (so not strict)
-    pytest.param("both sides wait for input", guesses('int x; scanf("%d", &x);'), ["TLE", "SKIP", "SKIP"], "",
-                 marks=pytest.mark.xfail(strict=False, reason="WA when the program is killed before the interactor")),
+    ("busy loop", guesses("volatile unsigned x = 0; while (true) x++;"), ["TLE", "SKIP", "SKIP"], ""),
+    # exits without guessing after using too much memory: the interactor fails on EOF, MLE wins
+    ("memory limit", guesses("static char a[100 << 20]; for (int i = 0; i < (100 << 20); i += 4096) a[i] = 1;"
+                             " return a[12345];"), ["MLE", "SKIP", "SKIP"], ""),
+    ("both sides wait for input", guesses('int x; scanf("%d", &x);'), ["TLE", "SKIP", "SKIP"], ""),
 ])
 def test_interactive_verdicts(guess_problem, judge_code, name, code, results, info):
     res = judge_code(guess_problem, code)
