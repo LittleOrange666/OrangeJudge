@@ -1,7 +1,9 @@
 import os
-from threading import Timer
+import time
+from collections.abc import Iterator
 
 import redis
+from redis.client import PubSub
 
 redis_host = os.environ.get("REDIS_HOST", "localhost")
 r = redis.Redis(host=redis_host, port=6379, decode_responses=True)
@@ -9,36 +11,64 @@ r = redis.Redis(host=redis_host, port=6379, decode_responses=True)
 PROGRESS_MSG = "progress"
 COMPLETED_MSG = "completed"
 
+# A stream holds a server thread, so it ends after STREAM_TIMEOUT seconds even if judging has not finished,
+# and one user may hold at most MAX_STREAMS_PER_USER at a time.
+STREAM_TIMEOUT = 60
+MAX_STREAMS_PER_USER = 3
+_POLL_SECONDS = 1.0
+
+
+def _channel(submission_id: int) -> str:
+    return f"submission_info:{submission_id}"
+
+
+def _stream_counter(user_key: str) -> str:
+    return f"sse_streams:{user_key}"
+
+
 def pub_submission_info(submission_id: int, info: str):
-    r.publish(f"submission_info:{submission_id}", info)
+    r.publish(_channel(submission_id), info)
 
-def submission_info_cleaner(submission_id: int):
-    pub_submission_info(submission_id, COMPLETED_MSG)
 
-def create_submission_info_cleaner(submission_id: int, timeout) -> Timer:
-    cleaner_thread = Timer(timeout, submission_info_cleaner, (submission_id, ))
-    cleaner_thread.daemon = True
-    cleaner_thread.start()
-    return cleaner_thread
+def open_submission_stream(submission_id: int, user_key: str) -> PubSub | None:
+    """
+    Reserve one of the user's stream slots and subscribe to the submission's updates.
 
-def submission_info_receiver(submission_id: int):
-    cleaner_thread = create_submission_info_cleaner(submission_id, 60)
-    pubsub = r.pubsub()
-    pubsub.subscribe(f"submission_info:{submission_id}")
+    Subscribe before checking whether the submission has completed, so that a completion in between is not missed.
+    Returns None when the user already holds MAX_STREAMS_PER_USER streams. The slot and subscription are released
+    when the generator from submission_stream() finishes; the counter also expires in case it never runs.
+    """
+    counter = _stream_counter(user_key)
+    pipe = r.pipeline()
+    pipe.incr(counter)
+    pipe.expire(counter, STREAM_TIMEOUT * 2)
+    count, _ = pipe.execute()
+    if count > MAX_STREAMS_PER_USER:
+        r.decr(counter)
+        return None
+    pubsub = r.pubsub(ignore_subscribe_messages=True)
+    pubsub.subscribe(_channel(submission_id))
+    return pubsub
+
+
+def submission_stream(pubsub: PubSub, user_key: str, completed: bool,
+                      timeout: float = STREAM_TIMEOUT) -> Iterator[str]:
+    """Server-sent events for a stream opened by open_submission_stream(); ends on completion or after `timeout`."""
     try:
-        yield f"info: connected\n\n"
-
-        for message in pubsub.listen():
-            if message['type'] == 'message':
-                payload = message['data']
-                yield f"data: {payload}\n\n"
-                if COMPLETED_MSG in payload:
-                    break
+        yield "info: connected\n\n"
+        if completed:
+            yield f"data: {COMPLETED_MSG}\n\n"
+            return
+        deadline = time.monotonic() + timeout
+        while (remaining := deadline - time.monotonic()) > 0:
+            message = pubsub.get_message(timeout=min(remaining, _POLL_SECONDS))
+            if message is None or message["type"] != "message":
+                continue
+            payload = message["data"]
+            yield f"data: {payload}\n\n"
+            if COMPLETED_MSG in payload:
+                return
+        yield "info: timeout\n\n"
     finally:
-        pubsub.unsubscribe(f"submission_info:{submission_id}")
         pubsub.close()
-        cleaner_thread.cancel()
-
-def end_sender():
-    yield f"info: connected\n\n"
-    yield f"data: {COMPLETED_MSG}\n\n"
+        r.decr(_stream_counter(user_key))

@@ -18,7 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 import os
 
-from flask import Response, stream_with_context, request
+from flask import Response, request
 from flask_login import login_user, logout_user, current_user
 from flask_restx import Resource, fields
 from pygments import lexers
@@ -250,11 +250,17 @@ class SubmissionWait(Resource):
             server.custom_abort(404, "Submission not found.")
         if not user.has(objs.Permission.admin) and dat.user_id != user.data.id:
             server.custom_abort(403, "You do not have permission to view this submission.")
-        res = pubs.end_sender() if dat.completed else pubs.submission_info_receiver(idx)
+        pubsub = pubs.open_submission_stream(dat.id, user.id)
+        if pubsub is None:
+            server.custom_abort(429, "Too many open submission streams.")
+        datas.db.session.refresh(dat)  # re-read after subscribing, so a completion in between is not missed
+        completed = dat.completed
+        # the stream may last a minute: give the database connection back before streaming
+        datas.db.session.close()
         return Response(
-            stream_with_context(res),
+            pubs.submission_stream(pubsub, user.id, completed),
             mimetype='text/event-stream',
-            headers={'Cache-Control': 'no-cache', 'Connection': 'keep-alive'}
+            headers={'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no'}
         )
 
 

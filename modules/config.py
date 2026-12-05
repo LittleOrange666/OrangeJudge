@@ -96,6 +96,7 @@ class ServerConfig(metaclass=DataMeta):
     Attributes:
         port (int): The port number for the server.
         workers (int): The number of WSGI workers.
+        threads (int): The number of threads per worker (gthread); long requests such as SSE hold one each.
         timeout (int): The WSGI timeout duration.
         limits (list[str]): The list of request rate limits.
         file_limit (str): The rate limit for file downloads.
@@ -105,6 +106,7 @@ class ServerConfig(metaclass=DataMeta):
     """
     port: int = ConfigProperty("此伺服器的連接埠", int, 8080)
     workers: int = ConfigProperty("WSGI並行數量", int, 4)
+    threads: int = ConfigProperty("每個WSGI行程的執行緒數量", int, 16)
     timeout: int = ConfigProperty("WSGI超時時間", int, 120)
     limits: list[str] = ConfigProperty("請求頻率限制列表", list, ("30 per 30 second", "3 per 1 second"), "limits")
     file_limit: str = ConfigProperty("檔案下載頻率限制", str, "30 per 5 second", "limit")

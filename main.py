@@ -74,13 +74,19 @@ def main():
         print("Error while initializing:", e)
         traceback.print_exception(e)
         return
-    options = {
+    StandaloneApplication(app, gunicorn_options()).run()
+
+
+def gunicorn_options() -> dict:
+    # gthread: a request that waits (the SSE stream of /api/submission/wait) holds a thread, not a whole worker
+    return {
         'bind': '%s:%s' % ('[::]', str(config.server.port)),
         'workers': config.server.workers,
+        'worker_class': 'gthread',
+        'threads': max(1, config.server.threads),
         'timeout': config.server.timeout,
         'control_socket': '/tmp/gunicorn.ctl'
     }
-    StandaloneApplication(app, options).run()
 
 
 if __name__ == '__main__':
