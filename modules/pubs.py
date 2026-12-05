@@ -15,6 +15,9 @@ COMPLETED_MSG = "completed"
 # and one user may hold at most MAX_STREAMS_PER_USER at a time.
 STREAM_TIMEOUT = 60
 MAX_STREAMS_PER_USER = 3
+# An SSE comment sent when idle: writing is how the server notices a client that has gone away (freeing its slot
+# and thread early), and it keeps proxies from closing a quiet connection.
+HEARTBEAT_SECONDS = 5.0
 _POLL_SECONDS = 1.0
 
 
@@ -60,10 +63,15 @@ def submission_stream(pubsub: PubSub, user_key: str, completed: bool,
             yield f"data: {COMPLETED_MSG}\n\n"
             return
         deadline = time.monotonic() + timeout
+        last_sent = time.monotonic()
         while (remaining := deadline - time.monotonic()) > 0:
             message = pubsub.get_message(timeout=min(remaining, _POLL_SECONDS))
             if message is None or message["type"] != "message":
+                if time.monotonic() - last_sent >= HEARTBEAT_SECONDS:
+                    yield ": ping\n\n"
+                    last_sent = time.monotonic()
                 continue
+            last_sent = time.monotonic()
             payload = message["data"]
             yield f"data: {payload}\n\n"
             if COMPLETED_MSG in payload:

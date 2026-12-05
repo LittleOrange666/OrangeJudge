@@ -34,6 +34,15 @@ def test_stream_ends_after_timeout(unique):
     assert slots_in_use(unique) == 0
 
 
+def test_idle_stream_sends_heartbeats(unique, monkeypatch):
+    monkeypatch.setattr(pubs, "HEARTBEAT_SECONDS", 0.2)
+    monkeypatch.setattr(pubs, "_POLL_SECONDS", 0.1)
+    pubsub = pubs.open_submission_stream(45678, unique)
+    events = list(pubs.submission_stream(pubsub, unique, completed=False, timeout=0.7))
+    assert events[0] == "info: connected\n\n" and events[-1] == "info: timeout\n\n"
+    assert 2 <= events.count(": ping\n\n") <= 4
+
+
 def test_client_disconnect_releases_slot(unique):
     stream = pubs.submission_stream(pubs.open_submission_stream(34567, unique), unique, completed=False)
     assert next(stream) == "info: connected\n\n"
