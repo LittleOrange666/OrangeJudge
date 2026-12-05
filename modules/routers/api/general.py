@@ -58,7 +58,10 @@ submission_get_output = ns.model("SubmissionDetailsOutput", {
     "simple_result": fields.String(description="Simple result string"),
     "cid": fields.String(description="Contest ID if applicable"),
     "contest": fields.String(description="Contest name if applicable"),
-    "pos": fields.Integer(description="Position in the judging queue")
+    "pos": fields.Integer(description="Position in the judging queue"),
+    "je": fields.Boolean(description="Whether judging failed with a system error"),
+    "log_uid": fields.String(description="Id of the system error's log (admins only, see /admin/log/<id>)",
+                             required=False),
 })
 
 status_item_model = ns.model("StatusItem", {
@@ -178,6 +181,9 @@ class Submission(Resource):
                "pid": pdat.pid,
                "simple_result": dat.simple_result or "unknown"}
         info = dat.datas
+        ret["je"] = info.JE
+        if info.JE and user.has(objs.Permission.admin):
+            ret["log_uid"] = info.log_uuid
         contest = ""
         cid = ""
         if pdat.pid == "test":

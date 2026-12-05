@@ -16,7 +16,6 @@ GNU Affero General Public License for more details.
 You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
-import traceback
 from dataclasses import dataclass
 from functools import wraps
 from typing import Any
@@ -26,12 +25,10 @@ from flask_login import current_user, AnonymousUserMixin
 from flask_restx import Api, fields, Namespace, reqparse
 from flask_restx.reqparse import ParseResult
 from flask_wtf.csrf import validate_csrf
-from loguru import logger
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import BadRequestKeyError, HTTPException
 
 from ... import server, login, objs, tools, constants, datas
-from ...constants import log_path
 
 app = server.app
 
@@ -72,16 +69,10 @@ def api_http_exception(error: HTTPException):
 
 @api.errorhandler(Exception)
 def error_500(error: Exception):
-    target = tools.random_string()
-    log_file = (log_path / f"{target}.log")
-    with log_file.open("w") as f:
-        traceback.print_exception(error, file=f)
-    log_content = log_file.read_text()
-    logger.warning(f"Error: {log_content}")
     return {"status": "error",
             "error_code": 500,
             "description": "500 Internal Server Error",
-            "log_uid": target
+            "log_uid": tools.save_error_log(error)
             }, 500
 
 

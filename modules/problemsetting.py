@@ -23,7 +23,6 @@ import json
 import os
 import shutil
 import time
-import traceback
 import zipfile
 from graphlib import TopologicalSorter, CycleError
 from multiprocessing import Queue, Process
@@ -563,31 +562,41 @@ def do_import_polygon(pid: str, filename: str):
 
 
 def runner():
-    global current_pid, current_idx, problem
     while True:
-        action_data = worker_queue.get()
-        try:
-            logger.info(f"{action_data=}")
-            action_name = action_data.pop("action")
-            current_idx = -1
-            if "idx" in action_data:
-                current_idx = action_data.pop("idx")
-            current_pid = action_data["pid"]
-            # time.sleep(1)
-            log("start " + action_name)
-            with datas.SessionContext():
-                with Problem(current_pid) as problem:
-                    background_actions.call(action_name, **action_data)
-            end(True)
-        except StopActionException:
-            logger.debug("Stop Action")
-        except Exception as e:
-            traceback.print_exception(e)
-            try:
-                end(False)
-            except StopActionException:
-                pass
+        run_background_action(worker_queue.get())
         os.chdir(root_folder)
+
+
+def run_background_action(action_data: dict) -> None:
+    """
+    Run one queued background action, recording in its log why it failed: the message of a custom_abort(), or for
+    an unexpected error the id of the traceback saved in data/logs (readable by admins).
+    """
+    global current_pid, current_idx, problem
+    action_data = dict(action_data)
+    try:
+        logger.info(f"{action_data=}")
+        action_name = action_data.pop("action")
+        current_idx = action_data.pop("idx", -1)
+        current_pid = action_data["pid"]
+        log("start " + action_name)
+        with datas.SessionContext():
+            with Problem(current_pid) as problem:
+                background_actions.call(action_name, **action_data)
+        end(True)
+    except StopActionException:
+        logger.debug("Stop Action")
+    except server.CustomHTTPException as e:
+        _fail_action(f"failed: {e.description}")
+    except Exception as e:
+        _fail_action(f"failed: internal error (log id: {tools.save_error_log(e)})")
+
+
+def _fail_action(message: str) -> None:
+    try:
+        log(message, False)
+    except StopActionException:
+        pass
 
 
 def add_background_action(obj: dict):
@@ -602,6 +611,32 @@ def add_background_action(obj: dict):
     worker_queue.put(obj)
     cur = obj | {"completed": False}
     tools.write_json(cur, folder / f"{idx}.json")
+
+
+def list_background_actions(pid: str) -> list[dict]:
+    """The problem's background actions, newest first: idx, action, completed and success (None while running)."""
+    folder = preparing_problem_path / pid / "actions"
+    if not folder.is_dir():
+        return []
+    out = []
+    for file in folder.glob("*.json"):
+        if not file.stem.isdigit():
+            continue
+        dat = tools.read_json(file)
+        out.append({"idx": int(file.stem), "action": dat.get("action", ""),
+                    "completed": bool(dat.get("completed")), "success": dat.get("success")})
+    return sorted(out, key=lambda o: o["idx"], reverse=True)
+
+
+def read_background_action(pid: str, idx: int) -> dict | None:
+    """One background action as in list_background_actions(), with its log; None if there is no such action."""
+    folder = preparing_problem_path / pid / "actions"
+    file = folder / f"{idx}.json"
+    if not file.is_file():
+        return None
+    dat = tools.read_json(file)
+    return {"idx": idx, "action": dat.get("action", ""), "completed": bool(dat.get("completed")),
+            "success": dat.get("success"), "log": tools.read_default(folder / f"{idx}.log")}
 
 
 def check_background_action(pid: str) -> tuple[str, str] | None:

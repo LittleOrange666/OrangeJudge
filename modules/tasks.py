@@ -29,7 +29,6 @@ import yaml
 from loguru import logger
 
 from . import executing, constants, tools, locks, datas, config, judge, objs, pubs, scoring
-from .constants import log_path
 from .judge import SandboxUser
 from .objs import TaskResult
 from .server import app
@@ -353,18 +352,19 @@ def runner(dat_id: int, pid: str):
                 run_problem(pid, dat_id)
             pubs.pub_submission_info(dat_id, pubs.COMPLETED_MSG)
         except Exception as e:
-            traceback.print_exception(e)
+            log_uuid = tools.save_error_log(e)
             with datas.SessionContext():
                 dat = datas.get_by_id(datas.Submission, dat_id)
                 info = dat.datas
                 info.JE = True
-                log_uuid = tools.random_string()
                 info.log_uuid = log_uuid
                 dat.datas = info
-                tools.write("".join(traceback.format_exception(e)), log_path / (log_uuid + ".log"))
+                dat.simple_result = objs.TaskResult.JE.value
+                dat.simple_result_flag = objs.TaskResult.JE.name
                 dat.completed = True
                 dat.running = False
                 datas.add(dat)
+            pubs.pub_submission_info(dat_id, pubs.COMPLETED_MSG)
 
 
 def queue_receiver():

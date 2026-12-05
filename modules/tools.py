@@ -23,6 +23,7 @@ import os
 import shutil
 import signal
 import subprocess
+import traceback
 import uuid
 from datetime import datetime
 from functools import partial
@@ -361,6 +362,15 @@ def check_unzipped_size(zf) -> None:
     error = unzipped_size_error(zf)
     if error:
         server.custom_abort(400, error)
+
+
+def save_error_log(error: BaseException) -> str:
+    """Write the traceback of `error` to data/logs/<id>.log (admins read it at /api/admin/log/<id>); returns the id."""
+    log_id = random_string()
+    content = "".join(traceback.format_exception(error))
+    write(content, constants.log_path / f"{log_id}.log")
+    logger.warning(f"Error {log_id}: {content}")
+    return log_id
 
 
 def random_string() -> str:

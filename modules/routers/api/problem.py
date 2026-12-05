@@ -319,6 +319,57 @@ problem_file_input = request_parser(
 )
 
 
+def _check_manage_access(pid: str, user) -> None:
+    pdat: datas.Problem = datas.first(datas.Problem, pid=pid)
+    if pdat is None:
+        server.custom_abort(404, f"Problem {pid!r} not found.")
+    if not user.has(objs.Permission.admin) and user.id not in pdat.new_datas.users:
+        server.custom_abort(403, "You do not have permission to manage this problem.")
+
+
+background_action_model = ns.model("BackgroundAction", {
+    "idx": fields.Integer(description="Index of the action within the problem"),
+    "action": fields.String(description="Name of the action"),
+    "completed": fields.Boolean(description="Whether the action has finished"),
+    "success": fields.Boolean(description="Whether it succeeded; null while running"),
+})
+background_action_list_model = ns.model("BackgroundActionList", {
+    "actions": fields.List(fields.Nested(background_action_model), description="Newest first"),
+})
+background_action_log_model = ns.inherit("BackgroundActionLog", background_action_model, {
+    "log": fields.String(description="What the action logged; failures say why (or give a log id for admins)"),
+})
+
+
+@ns.route("/<string:pid>/actions")
+class ProblemBackgroundActions(Resource):
+    @ns.doc("list_background_actions")
+    @ns.expect(base_request_parser)
+    @marshal_with(ns, background_action_list_model)
+    def get(self, pid: str):
+        """Lists the problem's background actions (generating tests, creating versions, imports)."""
+        user = get_api_user(base_request_parser.parse_args())
+        pid = secure_filename(pid)
+        _check_manage_access(pid, user)
+        return api_response({"actions": problemsetting.list_background_actions(pid)})
+
+
+@ns.route("/<string:pid>/actions/<int:idx>")
+class ProblemBackgroundActionLog(Resource):
+    @ns.doc("get_background_action_log")
+    @ns.expect(base_request_parser)
+    @marshal_with(ns, background_action_log_model)
+    def get(self, pid: str, idx: int):
+        """Gets one background action with its log."""
+        user = get_api_user(base_request_parser.parse_args())
+        pid = secure_filename(pid)
+        _check_manage_access(pid, user)
+        action = problemsetting.read_background_action(pid, idx)
+        if action is None:
+            server.custom_abort(404, "Background action not found.")
+        return api_response(action)
+
+
 @ns.route("/<string:pid>/file/<string:filename>")
 class ProblemFile(Resource):
     @ns.doc("get_problem_file")

@@ -20,7 +20,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 import os
 import secrets
 import socket
-import traceback
 from datetime import timedelta
 from pathlib import Path
 
@@ -35,7 +34,6 @@ from loguru import logger
 from werkzeug.exceptions import HTTPException
 
 from . import tools, config, objs
-from .constants import log_path
 
 app = Flask(__name__, static_url_path='/static', static_folder="../static/", template_folder="../templates/")
 if config.debug.single_secret:
@@ -55,6 +53,9 @@ app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=12)
 app.config['WTF_CSRF_TIME_LIMIT'] = 43200
 app.config['WTF_CSRF_ENABLED'] = not config.debug.disable_csrf
 app.config['MAX_CONTENT_LENGTH'] = config.server.max_request_size * 1024 * 1024
+# flask-restx would add str(exception) as "message" to error responses, leaking internals of unexpected errors;
+# the API's handlers put what clients should see in "description" (500s: a log id, see routers/api/base.py)
+app.config['ERROR_INCLUDE_MESSAGE'] = False
 Session(app)
 csrf = CSRFProtect(app)
 limiter = Limiter(
@@ -164,12 +165,7 @@ def custom_http_exception(error: CustomHTTPException):
 
 @app.errorhandler(Exception)
 def error_500(error: Exception):
-    target = tools.random_string()
-    log_file = (log_path / f"{target}.log")
-    with log_file.open("w") as f:
-        traceback.print_exception(error, file=f)
-    log_content = log_file.read_text()
-    logger.warning(f"Error: {log_content}")
+    target = tools.save_error_log(error)
     if request.method == "POST":
         return target, 500
     return render_template("500.html", log_uid=target), 500
