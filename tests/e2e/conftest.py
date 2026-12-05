@@ -2,6 +2,7 @@
 End-to-end fixtures: problems are built and versions created through the API and the real background action
 runner, and submissions are judged by tasks.runner against a real judge_server.
 """
+import io
 import json
 import threading
 import time
@@ -48,11 +49,13 @@ def ok(resp):
     return resp.get_json()["data"]
 
 
-def build_problem(app, api, maker, testcases, general=None) -> str:
+def build_problem(app, api, maker, testcases, general=None, files=None, setup=()) -> str:
     """
-    Build and publish a problem through the API, using the default checker (testlib lcmp).
+    Build and publish a problem through the API (by default with the testlib lcmp checker).
 
     testcases: list of (input, answer) strings. general: overrides for save_general_info (e.g. timelimit).
+    files: {filename: content} uploaded as private files (checkers, interactors, runners, libraries...).
+    setup: (method, path under /problem/<pid>/manage, form) requests sent before the version is created.
     """
     pid = ok(api.post("/problem", maker, data={"name": "E2E"}))["pid"]
     for i, (inp, ans) in enumerate(testcases):
@@ -63,6 +66,11 @@ def build_problem(app, api, maker, testcases, general=None) -> str:
         form = {"title": "E2E", "ac_info": "", "timelimit": "1000", "memorylimit": "256",
                 "show_testcase": "no", "show_checker": "no"} | general
         ok(api.put(f"/problem/{pid}/manage/general", maker, data=form))
+    for name, content in (files or {}).items():
+        ok(api.post(f"/problem/{pid}/manage/file/private", maker,
+                    data={"files": (io.BytesIO(content.encode()), name)}, content_type="multipart/form-data"))
+    for method, path, form in setup:
+        ok(api.request(method, f"/problem/{pid}/manage{path}", maker, data=form))
     ok(api.post(f"/problem/{pid}/manage/version", maker, data={"description": "e2e"}))
     with app.app_context():
         wait_background_action(pid)
@@ -71,9 +79,8 @@ def build_problem(app, api, maker, testcases, general=None) -> str:
 
 @pytest.fixture(scope="session")
 def make_problem(judge_app, session_api, users):
-    """make_problem(testcases, general=None) -> pid; session scoped so module fixtures can share problems."""
-    return lambda testcases, general=None: build_problem(judge_app, session_api, users["maker"], testcases,
-                                                         general)
+    """make_problem(testcases, **build_problem options) -> pid; session scoped so module fixtures can share problems."""
+    return lambda testcases, **kwargs: build_problem(judge_app, session_api, users["maker"], testcases, **kwargs)
 
 
 @dataclass
@@ -83,23 +90,49 @@ class Judged:
     results: list  # TaskResult of each testcase
     total_score: float
     ce_msg: str | None
+    scores: list  # score of each testcase
+    infos: list  # checker / judge message of each testcase
+    groups: dict  # group name -> (TaskResult name, gained score)
+    codechecker_msg: str
+    times: list  # time usage (ms) of each testcase
+
+
+def judge_submission(app, pid: str, idx: int) -> Judged:
+    """Judge a submission synchronously and return the outcome."""
+    from modules import datas, tasks
+    tasks.runner(idx, pid)
+    with app.app_context(), datas.SessionContext():
+        dat = datas.get_by_id(datas.Submission, idx)
+        assert dat.completed
+        assert not dat.datas.JE, "judge error, see data/logs/" + dat.datas.log_uuid
+        res = dat.results
+        return Judged(dat.simple_result_flag, dat.simple_result, [r.result.name for r in res.results],
+                      res.total_score, dat.ce_msg, [r.score for r in res.results], [r.info for r in res.results],
+                      {k: (v.result.name, v.gained_score) for k, v in res.group_results.items()},
+                      res.codechecker_msg, [r.time for r in res.results])
 
 
 @pytest.fixture
 def judge_code(judge_app, api, users):
     """Submit code through the API, judge it synchronously and return the outcome."""
-    from modules import datas, tasks
 
     def submit(pid, code, lang="C++17"):
         idx = int(ok(api.post("/submission", users["maker"], data={"pid": pid, "lang": lang, "code": code}))
                   ["submission_id"])
-        tasks.runner(idx, pid)
-        with judge_app.app_context(), datas.SessionContext():
-            dat = datas.get_by_id(datas.Submission, idx)
-            assert dat.completed
-            assert not dat.datas.JE, "judge error, see data/logs/" + dat.datas.log_uuid
-            res = dat.results
-            return Judged(dat.simple_result_flag, dat.simple_result, [r.result.name for r in res.results],
-                          res.total_score, dat.ce_msg)
+        return judge_submission(judge_app, pid, idx)
 
     return submit
+
+
+@pytest.fixture
+def judge_outputs(judge_app, api, users):
+    """Submit output files ({filename: content}) of an output-only problem and judge them."""
+
+    def submit(pid, files: dict[str, str | bytes]):
+        uploads = [(io.BytesIO(c if isinstance(c, bytes) else c.encode()), name) for name, c in files.items()]
+        idx = int(ok(api.post("/submission", users["maker"], data={"pid": pid, "outputs": uploads},
+                              content_type="multipart/form-data"))["submission_id"])
+        return judge_submission(judge_app, pid, idx)
+
+    return submit
+

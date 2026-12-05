@@ -149,7 +149,7 @@ def run_problem(pid: str, dat_id: int) -> None:
             yaml.dump(info_data, f)
         env.send_file(info_file, SandboxUser.judge.readable)
     for fn in problem_info.library:
-        env.send_file(pdat.path / "file" / fn, env.executable)
+        env.send_file(p_path / "file" / fn, env.executable)
     sent_source = env.send_file(source)
     filename = sent_source
     if output_only:
