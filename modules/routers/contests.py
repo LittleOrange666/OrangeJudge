@@ -246,10 +246,7 @@ def contest_standing(cid):
 def contest_question(cid):
     with datas.SessionContext():
         cdat: datas.Contest = datas.first_or_404(datas.Contest, cid=cid)
-        if len(request.form["title"]) > 80:
-            server.custom_abort(400, "標題過長，請限制在80字以內")
-        if len(request.form["content"]) > 1000:
-            server.custom_abort(400, "內容過長，請限制在1000字以內")
+        contests.check_can_ask(cdat, current_user, request.form["title"], request.form["content"])
         obj = datas.Announcement(time=datetime.now(),
                                  title=request.form["title"],
                                  content=request.form["content"],

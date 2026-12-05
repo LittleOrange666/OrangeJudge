@@ -252,3 +252,48 @@ def test_private_standings(app, api, users, who, expected):
 
 def test_unknown_contest(api, users):
     assert status(api.get("/contest/nosuchcontest/manage/settings", users["admin"])) == 404
+
+
+# ---------- global status hides submissions to unpublished problems ----------
+
+def add_submission(app, pid, username):
+    from modules import datas, objs
+    with app.app_context(), datas.SessionContext():
+        pdat = datas.first(datas.Problem, pid=pid)
+        user = datas.first(datas.User, username=username)
+        dat = datas.Submission(source="a.cpp", time=datetime.now(), user_id=user.id, problem_id=pdat.id,
+                               language="C++17", data={}, pid=pid, simple_result="OK", queue_position=0,
+                               simple_result_flag=objs.TaskResult.OK.name)
+        datas.add(dat)
+        datas.flush()
+        return str(dat.id)
+
+
+def status_ids(api, user, pid):
+    resp = api.get("/status", user, query_string={"pid": pid})
+    assert status(resp) == 200, resp.get_json()
+    return [row["id"] for row in resp.get_json()["data"]["data"]]
+
+
+@pytest.mark.parametrize("who, sees", [
+    ("root", True), ("admin", True), ("maker", True), ("maker2", False), ("user", False), (None, False),
+])
+def test_status_hides_unpublished_problem(app, api, users, unique, who, sees):
+    pid = make_problem(api, users["maker"], unique, name="Secret name")
+    sid = add_submission(app, pid, users["maker"].username)
+    assert status_ids(api, users.get(who), pid) == ([sid] if sees else [])
+
+
+def test_status_shows_own_submission_to_unpublished_problem(app, api, users, unique):
+    pid = make_problem(api, users["maker"], unique)
+    sid = add_submission(app, pid, users["user"].username)
+    assert status_ids(api, users["user"], pid) == [sid]
+    assert status_ids(api, users["maker2"], pid) == []
+
+
+def test_status_shows_published_problem_to_everyone(app, api, users, unique):
+    pid = make_problem(api, users["maker"], unique)
+    sid = add_submission(app, pid, users["maker"].username)
+    set_problem_public(app, pid)
+    assert status_ids(api, users["user"], pid) == [sid]
+    assert status_ids(api, None, pid) == [sid]

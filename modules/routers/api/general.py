@@ -268,7 +268,7 @@ class Status(Resource):
         args = status_get_input.parse_args()
         user = get_api_user(args, require_login=False)
 
-        status_query = datas.filter_by(datas.Submission, contest_id=None)
+        status_query = submitting.visible_in_status(datas.filter_by(datas.Submission, contest_id=None), user)
         if args["user"]:
             user_filter = datas.filter_by(datas.User, username=args["user"])
             if user_filter.count() == 0:

@@ -27,6 +27,26 @@ from werkzeug.datastructures import FileStorage
 from . import datas, executing, tasks, contests, config, objs, tools, constants, login, server
 
 
+def visible_in_status(query, user: login.User):
+    """
+    Restrict a Submission query to what `user` may list in a status page.
+
+    Submissions to unpublished problems (being set or tested) would reveal the problem, so they are listed only
+    to admins, the problem's setters and the submitter.
+    """
+    if user.is_authenticated and user.has(objs.Permission.admin):
+        return query
+    public_ids = datas.db.session.query(datas.Problem.id).filter(datas.Problem.is_public.is_(True))
+    condition = datas.Submission.problem_id.in_(public_ids)
+    if user.is_authenticated:
+        setter_ids = [pid for pid, data in datas.db.session.query(datas.Problem.id, datas.Problem.data)
+                      .filter(datas.Problem.is_public.isnot(True))
+                      if user.id in (data or {}).get("users", [])]
+        condition = condition | datas.Submission.problem_id.in_(setter_ids) | \
+            (datas.Submission.user_id == user.data.id)
+    return query.filter(condition)
+
+
 def test_submit(lang: str, code: str, inp: str, user: login.User | None = None) -> str:
     if not inp.endswith("\n"):
         inp += "\n"

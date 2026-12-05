@@ -532,23 +532,19 @@ class ContestQuestion(Resource):
         """Ask a question in a contest"""
         args = question_input.parse_args()
         user = get_api_user(args)
-        if not user.is_authenticated:
-            server.custom_abort(403, "Authentication required")
-
         cdat: datas.Contest = datas.first(datas.Contest, cid=cid)
         if cdat is None:
             server.custom_abort(404, "Contest not found")
-        if len(args["title"]) > 80 or len(args["content"]) > 1000:
-            server.custom_abort(400, "Title or content too long")
-        user_id = user.data.id
-        contest_id = cdat.id
+        if cdat.hidden and not contests.check_super_access(cdat, user):
+            server.custom_abort(404, "Contest not found")
+        contests.check_can_ask(cdat, user, args["title"], args["content"])
         with datas.SessionContext():
             obj = datas.Announcement(
                 time=datetime.now(),
                 title=args["title"],
-                content_id=contest_id,
-                user_id=user_id,
-                contest=cdat,
+                content=args["content"],
+                user_id=user.data.id,
+                contest_id=cdat.id,
                 public=False,
                 question=True
             )

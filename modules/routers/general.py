@@ -245,7 +245,7 @@ def all_status():
 
 @app.route("/status_data", methods=["POST"])
 def all_status_data():
-    status = datas.filter_by(datas.Submission, contest_id=None)
+    status = submitting.visible_in_status(datas.filter_by(datas.Submission, contest_id=None), current_user)
     if "user" in request.form and len(request.form["user"]):
         users = datas.filter_by(datas.User, username=request.form["user"])
         if users.count() == 0:

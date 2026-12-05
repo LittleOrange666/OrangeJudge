@@ -381,6 +381,21 @@ def check_status(dat: datas.Contest, user: login.User = None) -> tuple[ContestSt
     return ContestStatus.guest, 0, False
 
 
+QUESTION_TITLE_MAX = 80
+QUESTION_CONTENT_MAX = 1000
+
+
+def check_can_ask(dat: datas.Contest, user: login.User, title: str, content: str) -> None:
+    """Abort unless the user is competing in the contest right now and the question fits in the columns."""
+    if not user.is_authenticated:
+        server.custom_abort(403, "Authentication required")
+    status, _, _ = check_status(dat, user)
+    if status not in (ContestStatus.running, ContestStatus.running_virtual):
+        server.custom_abort(403, "Questions can only be asked while you are competing")
+    if len(title) > QUESTION_TITLE_MAX or len(content) > QUESTION_CONTENT_MAX:
+        server.custom_abort(400, "Title or content too long")
+
+
 def check_period(dat: datas.Contest, user: login.User = None) -> int:
     if user is None:
         user = current_user

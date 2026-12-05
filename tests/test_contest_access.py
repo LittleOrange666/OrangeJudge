@@ -219,3 +219,57 @@ def test_check_period(app, clock, make, run):
     clock(V0)
     assert run(contests.check_period, cid, "user1") == 0
     assert run(contests.check_period, cid, "maker2") == virtual_id
+
+
+# ---------- asking questions ----------
+
+def ask(api, users, cid, who, title="Q", content="Is n positive?"):
+    return api.post(f"/contest/{cid}/questions", users.get(who), data={"title": title, "content": content})
+
+
+def questions_of(api, users, cid, who):
+    return api.get(f"/contest/{cid}", users[who]).get_json()["data"]["questions"]
+
+
+def test_participant_can_ask_during_contest(api, users, clock, make):
+    cid = make(participants=["user1"])
+    clock(T0 + SECOND)
+    resp = ask(api, users, cid, "user")
+    assert resp.status_code == 200, resp.get_json()
+    asked = questions_of(api, users, cid, "user")
+    assert [(q["title"], q["content"], q["author"]) for q in asked] == [("Q", "Is n positive?", "user1")]
+    assert [q["content"] for q in questions_of(api, users, cid, "maker")] == ["Is n positive?"]
+
+
+def test_virtual_participant_can_ask_during_own_period(api, users, clock, make):
+    v0 = T0 + timedelta(days=1)
+    cid = make(practice=PracticeType.public, virtual={"user1": (v0, v0 + LENGTH)})
+    clock(v0 + SECOND)
+    assert ask(api, users, cid, "user").status_code == 200
+
+
+@pytest.mark.parametrize("practice, now", [
+    (PracticeType.no, T0 - SECOND),  # not started
+    (PracticeType.no, T0 + LENGTH + SECOND),  # ended
+    (PracticeType.private, T0 + LENGTH + SECOND),  # ended, participants may still practice
+    (PracticeType.public, T0 + LENGTH + SECOND),
+])
+def test_participant_cannot_ask_outside_contest(api, users, clock, make, practice, now):
+    cid = make(practice=practice, participants=["user1"])
+    clock(now)
+    assert ask(api, users, cid, "user").status_code == 403
+    assert questions_of(api, users, cid, "user") == []
+
+
+@pytest.mark.parametrize("who, expected", [(None, 403), ("maker2", 403)])
+def test_non_participant_cannot_ask(api, users, clock, make, who, expected):
+    cid = make(practice=PracticeType.public, participants=["user1"])
+    clock(T0 + SECOND)
+    assert ask(api, users, cid, who).status_code == expected
+
+
+def test_question_length_is_limited(api, users, clock, make):
+    cid = make(participants=["user1"])
+    clock(T0 + SECOND)
+    assert ask(api, users, cid, "user", title="x" * 81).status_code == 400
+    assert ask(api, users, cid, "user", content="x" * 1001).status_code == 400
