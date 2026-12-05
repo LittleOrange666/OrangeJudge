@@ -17,7 +17,8 @@ services:
             - /tmp
         volumes:
             - sandbox:/sandbox
-            - ./langs:/langs:ro
+            # E2E_LANGS_DIR: a langs folder with languages installed by OrangeJudgeLangs (default: C/C++ only)
+            - ${E2E_LANGS_DIR:-./langs}:/langs:ro
         healthcheck:
           test: ["CMD", "python3", "-c", "import http.client; c=http.client.HTTPConnection('localhost', 8000); c.request('GET', '/health_check'); r=c.getresponse(); exit(0) if r.status < 400 else exit(1)"]
           interval: 5s
@@ -34,9 +35,11 @@ services:
         volumes:
             - .:/repo:ro
             - sandbox:/sandbox
+            - ${E2E_LANGS_DIR:-./langs}:/langs:ro
         environment:
             - JUDGER_URL=http://judge_server:8000
             - ORANGEJUDGE_E2E=1
             - ORANGEJUDGE_TEST_SANDBOX=/sandbox
+            - ORANGEJUDGE_TEST_LANGS=/langs
 volumes:
     sandbox:

@@ -62,8 +62,9 @@ def pytest_sessionstart(session):
         (workdir / "sandbox").symlink_to(shared_sandbox)
     else:
         (workdir / "sandbox").mkdir()
-    for name in ("langs", "testlib"):
-        (workdir / name).symlink_to(REPO / name)
+    # langs: a folder with more installed languages for the end-to-end tests (see tools/run_e2e.sh)
+    (workdir / "langs").symlink_to(os.environ.get("ORANGEJUDGE_TEST_LANGS") or REPO / "langs")
+    (workdir / "testlib").symlink_to(REPO / "testlib")
     os.chdir(workdir)
     sys.path.insert(0, str(REPO))
     atexit.register(shutil.rmtree, workdir, ignore_errors=True)
