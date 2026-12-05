@@ -202,3 +202,20 @@ def test_groups_avg_rule(grouped_problem, judge_code):
     assert res.groups["g1"] == ("OK", 40)
     assert res.groups["g2"][1] == 30
     assert res.total_score == 70
+
+
+def test_version_fails_when_the_checker_rejects_an_answer(make_problem):
+    pid, log = make_problem([("\n", "ok\n"), ("\n", "pe\n"), ("\n", "points\n")], files={"chk.cpp": CHECKER},
+                            setup=[("PUT", "/checker", {"checker_type": "my", "my_checker": "chk.cpp"})],
+                            expect_failure=True)
+    assert "checker rejected 2 of 3 answers" in log
+    assert "#2 (1.in): checker gave PE: wrong output format presentation error" in log
+    assert "#3 (2.in): checker gave PARTIAL: points 50.0 half of the points" in log
+    assert "#1 " not in log
+
+
+def test_version_logs_checker_validation(make_problem):
+    from modules.constants import preparing_problem_path
+    pid = make_problem([("1 2\n", "3\n")])
+    log = sorted((preparing_problem_path / pid / "actions").glob("*.log"))[-1].read_text()
+    assert "validating checker on 1 answers" in log and "checker accepted all answers" in log

@@ -38,7 +38,7 @@ from pyzipper.zipfile_aes import AESZipInfo
 from sqlalchemy.orm.attributes import flag_modified
 from werkzeug.datastructures import ImmutableMultiDict, MultiDict
 
-from . import executing, tools, constants, createhtml, datas, objs, judge, server
+from . import executing, tools, constants, createhtml, datas, objs, judge, server, scoring
 from .constants import tmp_path, preparing_problem_path, testlib, problem_path
 from .judge import SandboxPath, SandboxUser
 from .objs import ProgramType, GenType
@@ -409,15 +409,62 @@ def make_inputs_zip(path: Path, dat: objs.ProblemInfo) -> Path:
     return target
 
 
+CHECKER_VALIDATION_SHOWN_FAILURES = 20
+CHECKER_VALIDATION_MESSAGE_CHARS = 200
+
+
+def validate_checker(checker_file: Path, env: executing.Environment) -> None:
+    """
+    Check that the checker accepts every testcase's answer as the contestant's output (as Polygon does).
+
+    Fails the background action, listing the rejected testcases, unless all answers get a full-score OK. Interactive
+    problems are skipped: their checker reads the interactor's output, which only exists after a run.
+    """
+    if problem.is_interact and not problem.output_only:
+        log("skip checker validation: the checker of an interactive problem reads the interactor's output")
+        return
+    testcases = problem.ordered_testcases()
+    log(f"validating checker on {len(testcases)} answers")
+    # sent like tasks.run_problem does, so the checker runs as the judge user exactly as when judging
+    checker = env.send_file(checker_file, SandboxUser.judge.executable)
+    checker_cmd = problem.lang_of(problem.checker_source).get_execmd(checker)
+    failures = []
+    for k, testcase in enumerate(testcases, start=1):
+        folder = problem.path / ("testcases_gen" if testcase.gen else "testcases")
+        in_file, ans_file = folder / testcase.in_file, folder / testcase.out_file
+        label = f"#{k} ({testcase.in_file})"
+        if not in_file.is_file() or not ans_file.is_file():
+            failures.append(f"{label}: input or answer file missing")
+            continue
+        in_path, ans_path = env.send_rand_file(in_file), env.send_rand_file(ans_file)
+        env.readable(in_path, ans_path, user=SandboxUser.judge)
+        out = env.call(checker_cmd + [in_path, ans_path, ans_path], user=SandboxUser.judge)
+        if judge.is_tle(out):
+            failures.append(f"{label}: checker TLE")
+            continue
+        verdict, _ = scoring.checker_verdict(out.return_code, out.stderr, problem.top_score)
+        if verdict is not objs.TaskResult.OK:
+            message = out.stderr.strip()[:CHECKER_VALIDATION_MESSAGE_CHARS]
+            failures.append(f"{label}: checker gave {verdict.name}: {message}")
+    if failures:
+        log(f"checker rejected {len(failures)} of {len(testcases)} answers:")
+        for failure in failures[:CHECKER_VALIDATION_SHOWN_FAILURES]:
+            log(failure)
+        if len(failures) > CHECKER_VALIDATION_SHOWN_FAILURES:
+            log(f"... and {len(failures) - CHECKER_VALIDATION_SHOWN_FAILURES} more")
+        end(False)
+    log("checker accepted all answers")
+
+
 @background_actions.bind
 def creating_version(pid: str, description: str):
     log(f"creating version {description!r}")
     env = executing.Environment()
     env.send_file(testlib, env.executable)
     problem.check_missing(problem.checker_source, "checker")
-    file = problem.compile_dat(problem.checker_source, "checker", env)
-    env.get_file(problem.path / file.inner, file)
-    problem.checker = objs.ExecPtr(name=str(file.inner), lang=problem.lang_of(problem.checker_source).branch)
+    checker_file = problem.compile_dat(problem.checker_source, "checker", env)
+    env.get_file(problem.path / checker_file.inner, checker_file)
+    problem.checker = objs.ExecPtr(name=str(checker_file.inner), lang=problem.lang_of(problem.checker_source).branch)
     if problem.is_interact and not problem.output_only:
         interactor = objs.ProgramPtr(type=objs.ProgramType.my, name=problem.interactor_source)
         problem.check_missing(interactor, "interactor")
@@ -432,6 +479,7 @@ def creating_version(pid: str, description: str):
         problem.codechecker = objs.ExecPtr(name=str(file.inner), lang=problem.lang(problem.codechecker_source).branch)
     if problem.gen_groups:
         generate_testcase(pid)
+    validate_checker(problem.path / checker_file.inner, env)
     if problem.output_only:
         log("packing inputs for output-only problem")
         make_inputs_zip(problem.path, problem)

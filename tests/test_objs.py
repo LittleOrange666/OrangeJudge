@@ -57,11 +57,11 @@ def r(result, cpu=10, mem=100, **kw):
                   result=result, error_id=0, result_id=0)
 
 
-def test_communicate_merged_sums_time_and_picks_worst():
+def test_communicate_merged_sums_time_and_memory_and_picks_worst():
     merged = CommunicateResult(results=[r("AC", 10, 100), r("RE", 20, 300, signal=11), r("TLE", 30, 200)],
                                interact_result=r("AC")).merged().result
     assert merged.cpu_time == 60
-    assert merged.memory == 300
+    assert merged.memory == 600  # CMS adds the memory of concurrent processes
     assert merged.result == "TLE"  # TLE outranks RE
 
 

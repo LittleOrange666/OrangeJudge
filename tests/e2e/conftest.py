@@ -30,7 +30,8 @@ def judge_app(app):
     return app
 
 
-def wait_background_action(pid: str, timeout: float = 120):
+def wait_background_action(pid: str, timeout: float = 120) -> tuple[bool, str]:
+    """Wait for the problem's background action to finish and return (success, log)."""
     from modules import problemsetting
     from modules.constants import preparing_problem_path
     deadline = time.time() + timeout
@@ -41,7 +42,7 @@ def wait_background_action(pid: str, timeout: float = 120):
     idx = (preparing_problem_path / pid / "background_action_cnt").read_text()
     result = json.loads((preparing_problem_path / pid / "actions" / f"{idx}.json").read_text())
     log = (preparing_problem_path / pid / "actions" / f"{idx}.log").read_text()
-    assert result["success"], f"background action {result['action']!r} failed:\n{log}"
+    return result["success"], log
 
 
 def ok(resp):
@@ -49,13 +50,14 @@ def ok(resp):
     return resp.get_json()["data"]
 
 
-def build_problem(app, api, maker, testcases, general=None, files=None, setup=()) -> str:
+def build_problem(app, api, maker, testcases, general=None, files=None, setup=(), expect_failure=False):
     """
     Build and publish a problem through the API (by default with the testlib lcmp checker).
 
     testcases: list of (input, answer) strings. general: overrides for save_general_info (e.g. timelimit).
     files: {filename: content} uploaded as private files (checkers, interactors, runners, libraries...).
     setup: (method, path under /problem/<pid>/manage, form) requests sent before the version is created.
+    expect_failure: creating the version must fail; returns (pid, log of the failed action) instead of pid.
     """
     pid = ok(api.post("/problem", maker, data={"name": "E2E"}))["pid"]
     for i, (inp, ans) in enumerate(testcases):
@@ -73,7 +75,11 @@ def build_problem(app, api, maker, testcases, general=None, files=None, setup=()
         ok(api.request(method, f"/problem/{pid}/manage{path}", maker, data=form))
     ok(api.post(f"/problem/{pid}/manage/version", maker, data={"description": "e2e"}))
     with app.app_context():
-        wait_background_action(pid)
+        success, log = wait_background_action(pid)
+    if expect_failure:
+        assert not success, log
+        return pid, log
+    assert success, f"creating the version failed:\n{log}"
     return pid
 
 

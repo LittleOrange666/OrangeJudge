@@ -263,7 +263,7 @@ class Environment:
 
         With one process this is the classic testlib interaction (the interactor talks to the user program through
         its stdin/stdout). With more processes, see :func:`judge.communicate_run`; the results of all user
-        processes are merged (total CPU time, maximum memory).
+        processes are merged (total CPU time, total memory, as in CMS).
         """
         if num_processes <= 1:
             return self.interact_run(cmd, interact_cmd, tl, ml, in_file, out_file, err_file, interact_err_file,

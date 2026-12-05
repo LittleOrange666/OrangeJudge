@@ -314,7 +314,7 @@ def run_problem(pid: str, dat_id: int) -> None:
             else:
                 process_cnt = interact_num if problem_info.is_interact else 1
                 time_usage = max(0, math.ceil(res.cpu_time - lang.base_time * process_cnt))
-                memusage = math.ceil(max(0.0, res.memory - lang.base_memory) / 1024)
+                memusage = math.ceil(max(0.0, res.memory - lang.base_memory * process_cnt) / 1024)
                 groups[gp].time = max(groups[gp].time, time_usage)
                 groups[gp].mem = max(groups[gp].mem, memusage)
                 has_output = True

@@ -210,8 +210,9 @@ class CommunicateResult(metaclass=DataMeta):
         """
         Merge the results of all user processes into a single Result.
 
-        Time is the total CPU time of all user processes (as in CMS), memory is the maximum, and the reported
-        result is the first non-AC result by severity.
+        As in CMS (``merge_execution_stats`` with ``concurrent=True``): CPU time and memory are the totals over all
+        user processes, wall time is the maximum, and the reported result is the first non-AC result by severity.
+        The memory limit still applies to each process on its own; the total is only reported.
         """
         results = self.results
         worst = next((r for r in results if r.result == "JE"), None)
@@ -222,7 +223,7 @@ class CommunicateResult(metaclass=DataMeta):
             worst = next((r for r in results if r.result != "AC"), results[0])
         merged = Result(cpu_time=sum(r.cpu_time for r in results),
                         real_time=max(r.real_time for r in results),
-                        memory=max(r.memory for r in results),
+                        memory=sum(r.memory for r in results),
                         signal=worst.signal, exit_code=worst.exit_code, error=worst.error, result=worst.result,
                         error_id=worst.error_id, result_id=worst.result_id, judger_log=worst.judger_log,
                         seccomp_info=worst.seccomp_info)
