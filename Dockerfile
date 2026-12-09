@@ -4,7 +4,8 @@ WORKDIR /app
 
 COPY tools/requirements.txt /app/
 
-RUN pip3 install -r requirements.txt
+# pip stays in the image: tests/e2e/Dockerfile installs pytest on top of it
+RUN pip3 install --no-cache-dir -r requirements.txt
 
 COPY testlib /app/testlib
 COPY langs /app/langs

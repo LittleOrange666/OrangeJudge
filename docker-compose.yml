@@ -2,6 +2,16 @@ services:
     judge_redis:
         image: redis:8.8-alpine
         restart: unless-stopped
+        read_only: true
+        # the entrypoint chowns /data and drops to the redis user itself
+        cap_drop:
+            - ALL
+        cap_add:
+            - CHOWN
+            - SETUID
+            - SETGID
+        security_opt:
+            - no-new-privileges:true
         volumes:
             - ./data/redis:/data
         healthcheck:
@@ -12,6 +22,20 @@ services:
     judge_mariadb:
         image: mariadb:11.8
         restart: unless-stopped
+        read_only: true
+        # the entrypoint chowns the data directory and drops to the mysql user itself
+        cap_drop:
+            - ALL
+        cap_add:
+            - CHOWN
+            - DAC_OVERRIDE
+            - SETUID
+            - SETGID
+        security_opt:
+            - no-new-privileges:true
+        tmpfs:
+            - /run/mysqld
+            - /tmp
         environment:
           - MYSQL_ROOT_PASSWORD=orangejudgerootpassword
           - MYSQL_DATABASE=orangejudge
@@ -31,13 +55,21 @@ services:
         image: littleorange666/judge_server:1.6.4
         read_only: true
         restart: on-failure
+        # runs as root: chown/chmod of sandbox files, setuid/setgid to the judge users,
+        # KILL for submissions that run as another user, AUDIT_WRITE so sudo prints no audit warning
         cap_drop:
-            - SETPCAP
-            - MKNOD
-            - NET_BIND_SERVICE
-            - SYS_CHROOT
-            - SETFCAP
-            - FSETID
+            - ALL
+        cap_add:
+            - CHOWN
+            - DAC_OVERRIDE
+            - FOWNER
+            - SETUID
+            - SETGID
+            - KILL
+            - AUDIT_WRITE
+        # sudo still works (the server is already root), but submissions cannot gain privileges through setuid binaries
+        security_opt:
+            - no-new-privileges:true
         tmpfs:
             - /tmp
         volumes:
@@ -64,13 +96,14 @@ services:
                 condition: service_healthy
             judge_mariadb:
                 condition: service_healthy
+        # runs as root only to read and delete sandbox files owned by the judge users
         cap_drop:
-            - SETPCAP
-            - MKNOD
-            - NET_BIND_SERVICE
-            - SYS_CHROOT
-            - SETFCAP
-            - FSETID
+            - ALL
+        cap_add:
+            - DAC_OVERRIDE
+            - FOWNER
+        security_opt:
+            - no-new-privileges:true
         tmpfs:
             - /app/tmp
             - /tmp

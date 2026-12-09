@@ -1,0 +1,16 @@
+# Allowlist: only what the Dockerfile copies goes into the build context
+# (data/, sandbox/, backup/ and the like stay out; tests/e2e/Dockerfile copies nothing).
+*
+!tools/requirements.txt
+!testlib
+!langs
+!main.py
+!templates
+!static
+!modules
+!migrations
+
+# the testlib submodule's git data (~60 MB) and Python bytecode caches
+testlib/.git
+**/__pycache__
+**/*.pyc
