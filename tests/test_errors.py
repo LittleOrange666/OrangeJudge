@@ -1,4 +1,8 @@
 """Error reporting: API 500 responses, background action failures and judge errors."""
+import json
+import queue
+import time
+
 import pytest
 
 
@@ -70,11 +74,27 @@ def make_problem(api, users, unique):
     return unique
 
 
-def run_action(app, pid, name):
+def run_action(app, pid: str, name: str, timeout: float = 30) -> None:
+    """Run one background action synchronously. When the E2E background runner thread (tests/e2e/conftest.py)
+    is running in the same session it may take the action off the queue first; then wait for it to finish.
+    worker_queue is a multiprocessing.Queue: put() hands the item to a feeder thread, so get_nowait() right
+    after it can miss the item; a short blocking get() does not."""
     from modules import problemsetting
+    from modules.constants import preparing_problem_path
+    action = {"action": name, "pid": pid}
     with app.app_context():
-        problemsetting.add_background_action({"action": name, "pid": pid})
-        problemsetting.run_background_action(problemsetting.worker_queue.get_nowait())
+        problemsetting.add_background_action(action)  # sets action["idx"]
+        try:
+            problemsetting.run_background_action(problemsetting.worker_queue.get(timeout=1))
+            return
+        except queue.Empty:
+            pass
+    record = preparing_problem_path / pid / "actions" / f"{action['idx']}.json"
+    deadline = time.time() + timeout
+    while not json.loads(record.read_text()).get("completed"):
+        if time.time() > deadline:
+            raise TimeoutError(f"background action {name} of problem {pid} did not finish")
+        time.sleep(0.05)
 
 
 def action_log(api, users, pid, idx, who="maker"):

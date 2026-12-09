@@ -662,9 +662,10 @@ def add_background_action(obj: dict):
     idx = cnt + 1
     tools.write(str(idx), cntfile)
     obj["idx"] = idx
+    # record the action before queueing it: a fast worker could otherwise finish first and have its result
+    # overwritten by this "not completed" record
+    tools.write_json(obj | {"completed": False}, folder / f"{idx}.json")
     worker_queue.put(obj)
-    cur = obj | {"completed": False}
-    tools.write_json(cur, folder / f"{idx}.json")
 
 
 def list_background_actions(pid: str) -> list[dict]:
