@@ -4,7 +4,7 @@
 name: orangejudge-e2e
 services:
     judge_server:
-        image: littleorange666/judge_server:${JUDGE_SERVER_VERSION:-1.6.4}
+        image: littleorange666/judge_server:${JUDGE_SERVER_VERSION:-1.6.5}
         read_only: true
         # same capabilities as docker-compose.yml
         cap_drop:
