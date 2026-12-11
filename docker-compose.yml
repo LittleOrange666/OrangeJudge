@@ -79,8 +79,10 @@ services:
             - SERVICE_URL=http://judge-server:9134
         ports:
             - "0.0.0.0:9132:8000"
+        # also unhealthy when the langs bind mount is empty (/langs without any *.json): Docker Desktop can
+        # leave a running container with an empty mount after WSL restarts
         healthcheck:
-          test: ["CMD", "python3", "-c", "import http.client; c=http.client.HTTPConnection('localhost', 8000); c.request('GET', '/health_check'); r=c.getresponse(); exit(0) if r.status < 400 else exit(1)"]
+          test: ["CMD", "python3", "-c", "import glob, http.client; c=http.client.HTTPConnection('localhost', 8000); c.request('GET', '/health_check'); r=c.getresponse(); exit(0) if r.status < 400 and glob.glob('/langs/*.json') else exit(1)"]
           interval: 10s
           start_period: 10s
           timeout: 3s
@@ -121,8 +123,10 @@ services:
             - MYSQL_HOST=judge_mariadb:3306
         ports:
             - "0.0.0.0:8081:8080"
+        # also unhealthy when the langs bind mount is empty (/app/langs without any *.json): Docker Desktop can
+        # leave a running container with an empty mount after WSL restarts
         healthcheck:
-          test: ["CMD", "python3", "-c", "import http.client; c=http.client.HTTPConnection('localhost', 8080); c.request('GET', '/'); r=c.getresponse(); exit(0) if r.status < 400 else exit(1)"]
+          test: ["CMD", "python3", "-c", "import glob, http.client; c=http.client.HTTPConnection('localhost', 8080); c.request('GET', '/'); r=c.getresponse(); exit(0) if r.status < 400 and glob.glob('/app/langs/*.json') else exit(1)"]
           interval: 10s
           start_period: 10s
           timeout: 3s
