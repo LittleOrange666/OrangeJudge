@@ -22,7 +22,7 @@ from flask_restx import Resource, fields
 from ...constants import log_path
 from .base import get_api_user, api_response, api, marshal_with, base_request_parser, request_parser, Form, paging, \
     pagination, Args, File
-from .. import admin
+from ... import admin
 from ... import objs, server, config, datas
 
 ns = api.namespace("admin", path="/admin", description="admin API endpoints")

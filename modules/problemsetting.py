@@ -31,7 +31,7 @@ from typing import Callable
 from xml.etree import ElementTree
 from xml.etree.ElementTree import Element
 
-from flask import Response, request, redirect
+from flask import Response, request
 from loguru import logger
 from pyzipper import AESZipFile
 from pyzipper.zipfile_aes import AESZipInfo
@@ -42,7 +42,6 @@ from . import executing, tools, constants, createhtml, datas, objs, judge, serve
 from .constants import tmp_path, preparing_problem_path, testlib, problem_path
 from .judge import SandboxPath, SandboxUser
 from .objs import ProgramType, GenType
-from .routers.general import render_problem
 from .server import sending_file, custom_abort
 from .tools import TempFile
 
@@ -1328,19 +1327,6 @@ def export_problem(form: ImmutableMultiDict[str, str], dat: Problem) -> str | Re
     return sending_file(filename)
 
 
-def action(form: ImmutableMultiDict[str, str]) -> Response:
-    pid = tools.safe_filename(form["pid"])
-    func = actions.get(form["action"])
-    important = hasattr(func, "important") and getattr(func, "important")
-    with datas.SessionContext():
-        with Problem(pid, important) as dat:
-            tp = actions.call(form["action"], form, dat)
-            if type(tp) is str:
-                return redirect(f"/problemsetting/{pid}#{tp}")
-            else:
-                return tp
-
-
 def preview(args: MultiDict[str, str], pdat: datas.Problem) -> Response:
     pid = args["pid"]
     path = preparing_problem_path / pid
@@ -1352,12 +1338,6 @@ def preview(args: MultiDict[str, str], pdat: datas.Problem) -> Response:
         return tools.safe_filename(args["name"])
 
     match args["type"]:
-        case "statement":
-            if not (path / "statement.html").exists():
-                server.custom_abort(404, "Statement not found")
-            dat = pdat.new_datas
-            langs = [lang for lang in executing.langs.keys() if pdat.lang_allowed(lang)]
-            return render_problem(dat, pid, langs, preview=True, is_contest=False)
         case "public_file":
             return sending_file(path / "public_file" / filename())
         case "file":

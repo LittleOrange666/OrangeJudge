@@ -5,8 +5,6 @@
 !testlib
 !langs
 !main.py
-!templates
-!static
 !modules
 !migrations
 

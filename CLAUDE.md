@@ -7,7 +7,7 @@ OrangeJudge 是自製的 competitive programming 平台（Flask 後端）。完�
 ## 相關 repo（同層資料夾）
 
 - `../OrangeJudgeJudger`：`judge_server` 映像的原始碼（HTTP 沙盒評測服務，image `littleorange666/judge_server`）
-- `C:\Users\User\Rick\apps\orange-judge-frontend`：Vue 前端（正式部署用它取代本 repo 的 `templates/` + `static/`）
+- `C:\Users\User\Rick\apps\orange-judge-frontend`：Vue 前端，唯一的網頁介面（後端沒有內建網頁；新增或改功能時，API 與前端頁面要一起做）
 - `../OrangeJudgeLangs`：安裝額外語言到 `langs/` 的腳本
 - `../OrangeJudgeDeployNew`：一鍵安裝／更新腳本（使用者端的 `docker-compose.yml`）
 
@@ -45,11 +45,9 @@ MYSQL_DB=orangejudge MYSQL_USER=orangejudgeuser MYSQL_PASSWORD=orangejudgepasswo
 
 ## 架構
 
-**程序結構**：`main.py` 依序呼叫各 module 的 `init()`（`judge.init()` 與 judge_server 交換 token；需要 DB 的 init 包在 `app.app_context()` 內），然後用 gunicorn 跑 `server.app`。`modules/server.py` 建立 Flask app、Redis session、CSRF、flask-limiter 與錯誤處理；500 錯誤會把 traceback 寫到 `data/logs/<uid>.log` 並回傳 uid。
+**程序結構**：`main.py` 依序呼叫各 module 的 `init()`（`judge.init()` 與 judge_server 交換 token；需要 DB 的 init 包在 `app.app_context()` 內），然後用 gunicorn 跑 `server.app`。`modules/server.py` 建立 Flask app、Redis session、flask-limiter 與錯誤處理（一律回 JSON `{status, error_code, description}`）；500 錯誤會把 traceback 寫到 `data/logs/<uid>.log` 並回傳 `log_uid`。
 
-**路由兩套並存**：
-- `modules/routers/*.py`：舊的 server-rendered 頁面（Jinja `templates/`）
-- `modules/routers/api/*`：flask-restx 的 `/api` blueprint（CSRF exempt，Swagger 在 `/api/api-docs`），給 Vue 前端用。新功能以 API 為主。API 寫法：`request_parser(Form/Args/File)` 定義參數、`get_api_user(args, required=Permission.x)` 檢查權限、`@marshal_with(ns, model)` + `api_response({...})` 回傳、錯誤用 `server.custom_abort(code, msg)`。
+**只有 API**：舊的 Jinja 網頁（`routers/*.py`、`templates/`、`static/`）已移除，所有路由都在 `modules/routers/api/*`（flask-restx 的 `/api` blueprint，Swagger 在 `/api/api-docs`），`/api` 以外只剩 `GET /` 健康檢查（舊安裝的 compose healthcheck 會打它，不要拿掉）。路由裡只放參數與權限檢查，邏輯放 `modules/*.py`（例如管理功能在 `modules/admin.py`）。題敘中的檔案連結是 `/api/problem/<pid>/file/<name>`（`createhtml.py`），舊題敘的 `/problem_file/...` 由前端 `sanitizeStatement` 改寫。API 寫法：`request_parser(Form/Args/File)` 定義參數、`get_api_user(args, required=Permission.x)` 檢查權限、`@marshal_with(ns, model)` + `api_response({...})` 回傳、錯誤用 `server.custom_abort(code, msg)`。
 
 **資料存放分兩層**：
 - `modules/datas.py`：SQLAlchemy 模型（User、Submission、Problem、Contest、Period、Announcement），結構化細節放在 JSON 欄位。

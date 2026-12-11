@@ -724,24 +724,6 @@ def get_or_404(model_class: Type[T], _id: int, msg: str | None = None) -> T:
         return res
 
 
-def do_filter(model_class: Type[T], *args) -> Query[T]:
-    """
-    Filter the database query by the given criteria.
-
-    This function retrieves the current SQLAlchemy session and returns a query object for the specified model class,
-    filtered by the provided criteria.
-
-    Args:
-        model_class (Type[T]): The model class to query.
-        *args: Positional arguments for filtering the query.
-
-    Returns:
-        Query[T]: A query object for the specified model class, filtered by the provided criteria.
-    """
-    session = get_session()
-    return session.query(model_class).filter(*args)
-
-
 def filter_by(model_class: Type[T], **kwargs) -> Query[T]:
     """
     Filter the database query by the given criteria.

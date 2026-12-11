@@ -16,6 +16,9 @@ GNU Affero General Public License for more details.
 You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
+
+# Admin operations behind /api/admin (modules/routers/api/admin.py)
+
 import csv
 import json
 import os
@@ -25,15 +28,11 @@ import traceback
 import uuid
 from io import BytesIO, TextIOWrapper
 
-from flask import render_template, request, jsonify
-from flask_login import login_required, current_user
+from flask import request
 from limits import parse
 from openpyxl import load_workbook
 
-from .. import tools, server, datas, login, config, constants
-from ..objs import Permission
-
-app = server.app
+from . import tools, server, datas, login, config, constants
 
 
 def _placeholder_email(username: str) -> str:
@@ -253,28 +252,3 @@ def stop_server():
 
     threading.Thread(target=stop, daemon=True).start()
     return "OK", 200
-
-
-@app.route('/admin', methods=['GET', 'POST'])
-@login_required
-def admin():
-    if not current_user.has(Permission.root):
-        server.custom_abort(403, "需要管理員權限")
-    if request.method == 'GET':
-        users = datas.query(datas.User).all()
-        config_fields = config.get_fields()
-        return render_template("admin.html", users=users, config_fields=config_fields,
-                               enumerate=enumerate)
-    else:
-        if request.form["action"] == "update_user":
-            return update_user()
-        if request.form["action"] == "parse_user":
-            return jsonify(parse_user()), 200
-        if request.form["action"] == "create_users":
-            create_users()
-            return "OK", 200
-        if request.form["action"] == "update_config":
-            return update_config()
-        if request.form["action"] == "stop_server":
-            return stop_server()
-        server.custom_abort(404, "找不到指定的操作")

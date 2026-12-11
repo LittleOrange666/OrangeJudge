@@ -71,10 +71,10 @@ class Codehightlighter(HTMLParser):
         #    tag = "div"
         if self.prepare == "":
             if tag == "img" and "/" not in attrs["src"]:
-                attrs["src"] = "/problem_file/" + self.dirname + "/" + attrs["src"]
+                attrs["src"] = "/api/problem/" + self.dirname + "/file/" + attrs["src"]
                 attrs["inner_embed"] = "true"
             if tag == "a" and "/" not in attrs["href"]:
-                attrs["href"] = "/problem_file/" + self.dirname + "/" + attrs["href"]
+                attrs["href"] = "/api/problem/" + self.dirname + "/file/" + attrs["href"]
                 attrs["download"] = "true"
             elif tag == "a":
                 attrs["target"] = "_blank"

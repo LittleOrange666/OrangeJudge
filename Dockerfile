@@ -10,8 +10,6 @@ RUN pip3 install --no-cache-dir -r requirements.txt
 COPY testlib /app/testlib
 COPY langs /app/langs
 COPY main.py /app/
-COPY templates /app/templates
-COPY static /app/static
 COPY modules /app/modules
 COPY migrations /app/migrations
 

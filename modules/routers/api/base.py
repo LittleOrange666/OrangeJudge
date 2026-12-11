@@ -24,7 +24,6 @@ from flask import Blueprint, request
 from flask_login import current_user, AnonymousUserMixin
 from flask_restx import Api, fields, Namespace, reqparse
 from flask_restx.reqparse import ParseResult
-from flask_wtf.csrf import validate_csrf
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import BadRequestKeyError, HTTPException
 
@@ -33,7 +32,6 @@ from ... import server, login, objs, tools, constants, datas
 app = server.app
 
 blueprint = Blueprint("api", __name__, url_prefix="/api")
-server.csrf_exempt(blueprint)
 
 api = Api(blueprint, title="OrangeJudge API", description="API for OrangeJudge, a competitive programming platform",
           doc="/api-docs")
@@ -76,35 +74,6 @@ def error_500(error: Exception):
             }, 500
 
 
-def verify_csrf() -> bool:
-    """
-    Verify the validity of the CSRF (Cross-Site Request Forgery) token.
-
-    This function checks the server configuration and request context to determine
-    if CSRF validation should be performed. If CSRF validation is disabled or the
-    request method is GET, it returns True. Otherwise, it attempts to extract the
-    CSRF token from the request form or headers and validates it using Flask-WTF's
-    `validate_csrf` function.
-
-    Returns:
-        bool: True if CSRF validation passes, False otherwise.
-    """
-    if server.config.debug.disable_csrf:
-        return True
-    if request.method == "GET":
-        return True
-    if "csrf_token" not in request.form:
-        if request.headers.get("x-csrf-token"):
-            csrf_token = request.headers.get("x-csrf-token")
-        else:
-            return False
-    else:
-        csrf_token = request.form.get("csrf_token")
-    if not validate_csrf(csrf_token):
-        return False
-    return True
-
-
 anon_user = AnonymousUserMixin()
 
 
@@ -112,7 +81,7 @@ def get_api_user(args: ParseResult, required: objs.Permission | None = None, req
     """
     Retrieve the API user based on the provided arguments and validate permissions.
 
-    This function checks if the current user is authenticated and verifies the CSRF token.
+    This function checks if the current user is authenticated.
     If the user is not authenticated, it attempts to retrieve the user using an API key
     provided in the request arguments or headers. If no valid API key is found, or if the
     user does not have the required permissions, the function aborts with an appropriate

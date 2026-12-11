@@ -120,12 +120,45 @@ services:
             - MYSQL_PASSWORD=orangejudgepassword
             - MYSQL_HOST=judge_mariadb:3306
         ports:
-            - "0.0.0.0:8080:8080"
+            - "0.0.0.0:8081:8080"
         healthcheck:
           test: ["CMD", "python3", "-c", "import http.client; c=http.client.HTTPConnection('localhost', 8080); c.request('GET', '/'); r=c.getresponse(); exit(0) if r.status < 400 else exit(1)"]
           interval: 10s
           start_period: 10s
           timeout: 3s
           retries: 5
+    # the UI: Vue (OrangeJudgeFrontend) behind nginx, which proxies /api/ to judge_backend
+    judge_frontend:
+        # read_only needs 0.4.1 or later (generated nginx config, pid and temp files under /tmp)
+        image: littleorange666/judge_frontend:0.4.1
+        restart: on-failure
+        read_only: true
+        # nginx master binds port 80 and drops the workers to the nginx user
+        cap_drop:
+            - ALL
+        cap_add:
+            - CHOWN
+            - SETUID
+            - SETGID
+            - NET_BIND_SERVICE
+        security_opt:
+            - no-new-privileges:true
+        tmpfs:
+            - /tmp
+        depends_on:
+            judge_backend:
+                condition: service_healthy
+        ports:
+            - "0.0.0.0:8080:80"
+        environment:
+            - VUE_APP_TITLE=OrangeJudge
+            - BACKEND_LINK=judge_backend:8080
+            - WORKER_PROCESSES=4
+        healthcheck:
+            test: [ "CMD", "curl", "-f", "http://localhost" ]
+            interval: 10s
+            timeout: 5s
+            retries: 5
+            start_period: 20s
 volumes:
     sandbox:

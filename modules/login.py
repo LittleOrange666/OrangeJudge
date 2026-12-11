@@ -24,7 +24,7 @@ import smtplib
 from contextlib import contextmanager
 from email.message import EmailMessage
 
-from flask_login import LoginManager, UserMixin, current_user
+from flask_login import LoginManager, UserMixin
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
@@ -321,38 +321,6 @@ def create_account(email: str, user_id: str, password: str | None, display_name:
         if password is not None:
             set_password(obj, password)
         datas.add(obj)
-
-
-def has_permission(key: Permission) -> bool:
-    return current_user.is_authenticated and current_user.has(key)
-
-
-def check_user(require: Permission | None = None, users: list[str] | None = None) -> User:
-    """
-    Check the current user's authentication and permissions.
-
-    This function verifies if the current user is authenticated and has the required permissions.
-    If the user is not authenticated or does not have the necessary permissions, it aborts with a 403 error.
-
-    Args:
-        require (Permission | None): The required permission to check. Defaults to None.
-        users (list[str] | None): A list of user IDs to check against. Defaults to None.
-
-    Returns:
-        User: The current authenticated user.
-
-    Raises:
-        werkzeug.exceptions.HTTPException: If the user is not authenticated or does not have the required permissions.
-    """
-    user: User = current_user
-    if not user.is_authenticated:
-        server.custom_abort(403, "您沒有權限存取此頁面")
-    if not user.has(Permission.admin):
-        if require is not None and not user.has(require):
-            server.custom_abort(403, "您沒有權限存取此頁面")
-        if users is not None and user.id not in users:
-            server.custom_abort(403, "您沒有權限存取此頁面")
-    return user
 
 
 def init():
