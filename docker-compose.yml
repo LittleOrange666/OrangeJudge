@@ -134,7 +134,7 @@ services:
     # the UI: Vue (OrangeJudgeFrontend) behind nginx, which proxies /api/ to judge_backend
     judge_frontend:
         # read_only needs 0.4.1 or later (generated nginx config, pid and temp files under /tmp)
-        image: littleorange666/judge_frontend:0.5.0
+        image: littleorange666/judge_frontend:0.7.2
         restart: unless-stopped
         read_only: true
         # nginx master binds port 80 and drops the workers to the nginx user
