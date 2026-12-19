@@ -87,12 +87,21 @@ rejudge_output = ns.model("RejudgeOutput", {
     "message": fields.String(default="OK", description="Status message")
 })
 
+judge_info_toolchain_item = ns.model("JudgeInfoToolchainItem", {
+    "key": fields.String(description="Kind of the detail, e.g. compiler, vendor, stdlib, edition, status"),
+    "value": fields.String(description="The detail"),
+})
 judge_info_item = ns.model("JudgeInfoItem", {
     "name": fields.String(description="Language name/branch"),
     "compile": fields.String(description="Sample compile command"),
     "run": fields.String(description="Sample execution command"),
     "ext": fields.String(description="Source file extension"),
     "ext_default": fields.Boolean(description="Whether this is the language new files with this extension get"),
+    "language": fields.String(description="Language the branch belongs to, e.g. C++"),
+    "version": fields.String(description="First line of the toolchain's version output, empty if unknown"),
+    "version_detail": fields.String(description="Full version output of the toolchain, empty if unknown"),
+    "toolchain": fields.List(fields.Nested(judge_info_toolchain_item),
+                             description="Static toolchain details from the language config"),
 })
 judge_info_output = ns.model("JudgeInfoOutput", {
     "langs": fields.List(fields.Nested(judge_info_item), description="List of supported languages"),
@@ -432,7 +441,10 @@ class JudgeInfo(Resource):
         for lang in executing.langs.values():
             out.append({"name": lang.branch, "compile": " ".join(lang.sample_compile_cmd),
                         "run": " ".join(lang.sample_exec_cmd), "ext": lang.source_ext,
-                        "ext_default": executing.lang_for_filename("file" + lang.source_ext) == lang.branch})
+                        "ext_default": executing.lang_for_filename("file" + lang.source_ext) == lang.branch,
+                        "language": lang.data["name"], "version": lang.version,
+                        "version_detail": lang.version_detail,
+                        "toolchain": [{"key": k, "value": v} for k, v in lang.info.items()]})
         return api_response({"langs": out})
 
 

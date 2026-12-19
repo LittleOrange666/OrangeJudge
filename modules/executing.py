@@ -299,7 +299,18 @@ class Language:
         self.name = name
         self.data = tools.read_json(lang_path / f"{name}.json")
         self.branch: str = self.data["default_branch"] if branch is None else branch
-        self.kwargs: dict[str, str] = self.data["branches"][self.branch]
+        branch_data: dict = self.data["branches"][self.branch]
+        self.kwargs: dict[str, str] = {k: v for k, v in branch_data.items() if k != "info"}
+        # toolchain details for the about page: the language's "info" overridden by the branch's,
+        # values may use the branch parameters (e.g. "{arg}")
+        info = {**self.data.get("info", {}), **branch_data.get("info", {})}
+        self.info: dict[str, str] = {str(k): _format_safe(str(v), self.kwargs) for k, v in info.items()}
+        # command printing the toolchain version, run once at startup (see detect_version)
+        self.version_cmd: list[str] | None = None
+        if "version_cmd" in self.data:
+            self.version_cmd = [_format_safe(s, self.kwargs) for s in self.data["version_cmd"]]
+        self.version: str = ""
+        self.version_detail: str = ""
         base_name = "base_" + self.name
         if "base_name" in self.data:
             base_name = self.data["base_name"].format(**self.kwargs)
@@ -439,6 +450,45 @@ class Language:
             self.base_memory = res.memory
             logger.info(f"Base resource usage for {self.branch}: {self.base_time} ms, {self.base_memory} B")
 
+    def set_version_output(self, output: str):
+        """Store the output of ``version_cmd``: its first line as the version, the rest (shortened) as detail."""
+        lines = [line.rstrip() for line in output.strip().splitlines() if line.strip()]
+        self.version = lines[0][:200] if lines else ""
+        self.version_detail = "\n".join(lines)[:2000]
+
+
+def _format_safe(s: str, kwargs: dict) -> str:
+    """``s.format(**kwargs)``, or ``s`` unchanged when it has unknown fields or stray braces."""
+    try:
+        return s.format(**kwargs)
+    except (KeyError, IndexError, ValueError):
+        return s
+
+
+def detect_versions(env: Environment):
+    """
+    Run each language's ``version_cmd`` once (branches with the same command share the result).
+    A failing command leaves the version empty; the about page then shows only the static info.
+    """
+    outputs: dict[tuple[str, ...], str] = {}
+    for lang in langs.values():
+        if not lang.version_cmd:
+            continue
+        key = tuple(lang.version_cmd)
+        if key not in outputs:
+            try:
+                res = env.call(lang.version_cmd, timeout=10)
+                # java -version prints to stderr
+                outputs[key] = res.stdout if res.stdout.strip() else res.stderr
+                if res.return_code != 0:
+                    logger.warning(f"Version command of {lang.branch} exited with {res.return_code}")
+            except Exception as e:
+                logger.warning(f"Version command of {lang.branch} failed: {e}")
+                outputs[key] = ""
+        lang.set_version_output(outputs[key])
+        if lang.version:
+            logger.info(f"Version of {lang.branch}: {lang.version}")
+
 
 langs: dict[str, Language] = {}
 
@@ -473,6 +523,10 @@ def lang_for_filename(filename: str) -> str:
 
 
 def init():
+    try:
+        detect_versions(Environment())
+    except Exception as e:
+        logger.warning(f"Detecting language versions failed: {e}")
     if config.judge.test_langs:
         env = Environment()
         for lang in langs.values():

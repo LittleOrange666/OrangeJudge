@@ -52,7 +52,7 @@ services:
           timeout: 5s
           retries: 5
     judge_server:
-        image: littleorange666/judge_server:1.6.6
+        image: littleorange666/judge_server:1.7.0
         read_only: true
         restart: unless-stopped
         # runs as root: chown/chmod of sandbox files, setuid/setgid to the judge users,
@@ -88,7 +88,7 @@ services:
           timeout: 3s
           retries: 5
     judge_backend:
-        image: littleorange666/orange_judge:1.16.0
+        image: littleorange666/orange_judge:1.17.0
         read_only: true
         restart: unless-stopped
         depends_on:
@@ -114,7 +114,7 @@ services:
             - ./data:/app/data
             - ./langs:/app/langs:ro
         environment:
-            - ORANGEJUDGE_VERSION=1.16.0
+            - ORANGEJUDGE_VERSION=1.17.0
             - JUDGER_URL=http://judge_server:8000
             - REDIS_HOST=judge_redis
             - MYSQL_DB=orangejudge
@@ -134,7 +134,7 @@ services:
     # the UI: Vue (OrangeJudgeFrontend) behind nginx, which proxies /api/ to judge_backend
     judge_frontend:
         # read_only needs 0.4.1 or later (generated nginx config, pid and temp files under /tmp)
-        image: littleorange666/judge_frontend:0.7.3
+        image: littleorange666/judge_frontend:0.8.0
         restart: unless-stopped
         read_only: true
         # nginx master binds port 80 and drops the workers to the nginx user

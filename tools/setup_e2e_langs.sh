@@ -32,6 +32,16 @@ for v in sorted(find_versions(), key=lambda v: tuple(map(int, v.split("."))), re
 EOF
 }
 
+latest_java() {  # newest Java release listed by Adoptium, empty when it is 25 (installed anyway)
+    "$PY" - "$LANGS_REPO" <<'EOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+from java import find_versions
+newest = max(map(int, find_versions()[0]))
+print(newest if newest != 25 else "")
+EOF
+}
+
 failed=()
 run() {  # run <lang> <answers to the script's prompts>
     echo "=== $1 ($(date +%T)) ==="
@@ -47,7 +57,7 @@ for lang in "${targets[@]}"; do
     case $lang in
         pypy|go|rust|javascript) run "$lang" '1\n' ;;  # 1 = newest
         typescript) run typescript '\n1\n' ;;  # default Node.js, newest TypeScript
-        java) run java '25\n0\n' ;;
+        java) j=$(latest_java); run java "25\n${j:+$j\n}0\n" ;;  # 25 LTS and the newest release
         python) run python "$(latest_python)\n" ;;
         *) echo "unknown language $lang"; failed+=("$lang") ;;
     esac
