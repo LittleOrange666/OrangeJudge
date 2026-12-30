@@ -121,6 +121,22 @@ def test_codechecker_partial(codechecker_problem, judge_code):
     assert (res.flag, res.simple) == ("PARTIAL", "PARTIAL 50.0%")
 
 
+CODECHECKER_UID = r"""
+#include <cstdio>
+#include <unistd.h>
+int main(int argc, char *argv[]) {
+    fprintf(stderr, "uid %d, source %s", (int) geteuid(), fopen(argv[1], "r") ? "readable" : "unreadable");
+    return 0;
+}
+"""
+
+
+def test_codechecker_runs_as_judge_user(make_problem, judge_code):
+    pid = make_problem(A_PLUS_B, files={"cc.cpp": CODECHECKER_UID},
+                       setup=[("PUT", "/codechecker", {"my_codechecker": "cc.cpp", "codechecker_mode": "public"})])
+    assert judge_code(pid, AC_CIN).codechecker_msg == "uid 1500, source readable"
+
+
 # --- runner (grader) and library files ----------------------------------------------------------------------------
 
 RUNNER = r"""

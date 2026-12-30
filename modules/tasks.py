@@ -195,7 +195,9 @@ def run_problem(pid: str, dat_id: int) -> None:
         cc_file = env.send_file(p_path / problem_info.codechecker.name, SandboxUser.judge.executable)
         cc_lang = executing.langs[problem_info.codechecker.lang]
         cc_exec = cc_lang.get_execmd(cc_file)
-        res = env.call(cc_exec + [str(sent_source.sandbox), lang.branch])  # here should resolve errors
+        # sent_source is only readable by the compile user, sent_source_other is the judge user's copy
+        res = env.call(cc_exec + [str(sent_source_other.sandbox), lang.branch],
+                       user=SandboxUser.judge)  # here should resolve errors
         env.path("codechecker_result.txt").full.write_text(res.stdout)
         (dat_path / "codechecker_result.txt").write_text(res.stdout)
         codechecker_msg = res.stderr
